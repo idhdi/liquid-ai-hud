@@ -1,4 +1,8 @@
-# Liquid AI Cockpit (液态智能驾驶舱)
+# 🚧 PREVIEW · Liquid AI Cockpit（服务端预览版）
+
+> [!WARNING]
+> **待确认，请勿合并到 main。** 本分支用于测试启动校验、异常退出、SSE 清理及健康检查。
+> 请求体校验模块仅有独立测试，尚未接入上报路由。SSE 暂无业务数据源。
 
 > 基于 [LiquidGlass-UI](https://github.com/idhdi/LiquidGlass-UI) 物理光学引擎打造的 AI 交互与监控驾驶舱插件，以 **Antigravity Auxiliary Pane** 侧栏形式运行。
 
@@ -55,14 +59,18 @@ node server.mjs
 # 打开 http://127.0.0.1:4173
 ```
 
-指定端口（Antigravity 运行时会自动注入 `PORT`）：
+手动指定端口可设置 `HUD_PORT`，只接受 1 到 65535 的十进制整数，空值也会报错。未设置时读取 Antigravity 注入的 `PORT`（允许 0 自动分配端口），两者均未设置时使用 4173。
+
+正常关闭返回 0，运行期未捕获异常返回 1，配置或监听启动失败返回 2。自启脚本可仅在返回 1 时重试。当前 sidecar 的 `restart_policy` 仍为 `always`。
+
+遇到 `uncaughtException` 或 `unhandledRejection` 时，服务将事件名和异常详情同步写入标准错误，随即以退出码 1 结束，避免后台状态异常时界面仍显示正常。
 
 ```powershell
-$env:PORT=4200; node server.mjs
+$env:HUD_PORT=4200; node server.mjs
 ```
 
 ```bash
-PORT=4200 node server.mjs
+HUD_PORT=4200 node server.mjs
 ```
 
 ## 🔒 服务端行为
@@ -88,3 +96,10 @@ curl -I --path-as-is http://127.0.0.1:4201/../server.mjs   # 403
 ## 📄 License
 
 MIT
+
+### SSE 与健康检查
+
+- `GET /events` 建立事件流，先发送 `ready`，每 15 秒发送一次心跳注释。业务事件可通过 `streams.publish(value)` 广播，当前未接入上报数据源。
+- `GET /health` 返回 `{"ok":true,"sseClients":0}`，其中 `sseClients` 为当前连接数。
+- 连接关闭、写入异常或每个连接待写数据超过 64 KiB 时移除该连接。部署时保留仓库根目录的 `server/sse.mjs`。
+- 在仓库根目录运行 `node --test server/sse.test.mjs` 验证清理和计数。
