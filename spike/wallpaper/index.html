@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>DSH Probe</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0f14; color: #cfe3ea;
+    font: 14px/1.65 ui-monospace, Consolas, "Cascadia Mono", monospace; }
+  #wrap { position: fixed; left: 28px; top: 22px; max-width: 820px; }
+  h1 { margin: 0 0 2px; font: 600 17px/1.4 "Segoe UI", system-ui, sans-serif; color: #eaf7fb; }
+  #sub { color: #6f838d; font-size: 12px; margin-bottom: 10px; }
+  #banner { margin: 8px 0 14px; padding: 10px 14px; border-radius: 6px; background: #1c242b;
+    color: #9fb3bd; font: 600 15px/1.45 "Segoe UI", system-ui, sans-serif; }
+  #banner.pass { background: #10362a; color: #7dffc4; }
+  #banner.fail { background: #3b1717; color: #ff9d9d; }
+  #banner.wait { background: #2b2413; color: #ffd479; }
+  .row { display: flex; gap: 10px; margin: 2px 0; white-space: pre-wrap; word-break: break-all; }
+  .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; margin-top: 8px; background: #556; }
+  .dot.ok { background: #4be0a0; }
+  .dot.bad { background: #ff6b6b; }
+  .dot.run { background: #ffd479; }
+  .k { color: #7f96a1; flex: none; min-width: 96px; }
+  #note { margin-top: 16px; color: #6f838d; font-size: 12px; }
+  #stamp { position: fixed; right: 20px; bottom: 14px; color: #44545c; font-size: 12px; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <h1>DSH × Wallpaper Engine — 本地 daemon 探针</h1>
+  <div id="sub">验证 Web 壁纸能否用 fetch / EventSource 访问 127.0.0.1</div>
+  <div id="banner" class="wait">加载中…</div>
+  <div id="rows"></div>
+  <div id="note"></div>
+</div>
+<div id="stamp"></div>
+<script>
+(function () {
+  'use strict';
+  var q = new URLSearchParams(location.search);
+  var BASE = (q.get('base') || 'http://127.0.0.1:17923').replace(/\/+$/, '');
+  var banner = document.getElementById('banner');
+  var rowsEl = document.getElementById('rows');
+  var noteEl = document.getElementById('note');
+  var stampEl = document.getElementById('stamp');
+
+  function supports(prop, val) { try { return CSS.supports(prop, val); } catch (e) { return false; } }
+
+  var diag = {
+    version: 1,
+    base: BASE,
+    href: location.href,
+    ua: navigator.userAgent,
+    cef: (navigator.userAgent.match(/CEF\/[\d.]+/i) || [null])[0],
+    screen: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio },
+    features: {
+      fetch: typeof fetch,
+      eventSource: typeof EventSource,
+      oklch: supports('color', 'oklch(0.7 0.1 200)'),
+      colorMix: supports('color', 'color-mix(in oklab, #3366ff, #ff6633)'),
+      backdropFilter: supports('backdrop-filter', 'blur(4px)') || supports('-webkit-backdrop-filter', 'blur(4px)')
+    },
+    results: {}
+  };
+  window.__probe = diag;
+
+  function addRow(cls, key, text) {
+    var row = document.createElement('div'); row.className = 'row';
+    var dot = document.createElement('span'); dot.className = 'dot ' + cls;
+    var k = document.createElement('span'); k.className = 'k'; k.textContent = key;
+    var v = document.createElement('span'); v.textContent = text;
+    row.appendChild(dot); row.appendChild(k); row.appendChild(v);
+    rowsEl.appendChild(row);
+  }
+
+  function render() {
+    rowsEl.innerHTML = '';
+    addRow('', 'UA', diag.ua);
+    addRow('', 'CEF', diag.cef || '(UA 未标注 CEF)');
+    addRow('', '窗口', diag.screen.w + ' × ' + diag.screen.h + '  dpr ' + diag.screen.dpr);
+    addRow('', '特性', 'fetch:' + (diag.features.fetch === 'function' ? '✓' : '✗')
+      + '  EventSource:' + (diag.features.eventSource === 'function' ? '✓' : '✗')
+      + '  oklch:' + (diag.features.oklch ? '✓' : '✗')
+      + '  color-mix:' + (diag.features.colorMix ? '✓' : '✗')
+      + '  backdrop-filter:' + (diag.features.backdropFilter ? '✓' : '✗'));
+    var f = diag.results.fetch, s = diag.results.sse;
+    if (f) addRow(f.ok ? 'ok' : 'bad', 'fetch /state', f.ok
+      ? ('✓ ' + f.ms + ' ms  →  ' + f.state + ' #' + f.seq)
+      : ('✗ ' + f.ms + ' ms  ' + f.error));
+    if (s) addRow(s.ok ? 'ok' : 'bad', 'SSE /events', s.ok
+      ? ('✓ 首条 ' + s.ms + ' ms，2.5s 内 ' + s.events + ' 条')
+      : ('✗ ' + s.error));
+  }
+
+  function testFetch() {
+    var t0 = performance.now();
+    var ctrl = (typeof AbortController === 'function') ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 4500);
+    var opts = { mode: 'cors', cache: 'no-store' };
+    if (ctrl) opts.signal = ctrl.signal;
+    return fetch(BASE + '/state', opts).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json().then(function (j) {
+        return { ok: true, ms: Math.round(performance.now() - t0), status: r.status, state: j.state, seq: j.seq };
+      });
+    }).catch(function (e) {
+      return { ok: false, ms: Math.round(performance.now() - t0), error: (e && e.name ? e.name : 'Error') + ': ' + (e && e.message ? e.message : String(e)) };
+    }).then(function (res) { clearTimeout(timer); return res; });
+  }
+
+  function testSSE() {
+    return new Promise(function (resolve) {
+      var t0 = performance.now(), events = 0, firstMs = null, settled = false, es = null;
+      function finish(res) {
+        if (settled) return;
+        settled = true;
+        try { if (es) es.close(); } catch (e) { /* ignore */ }
+        resolve(res);
+      }
+      try { es = new EventSource(BASE + '/events'); }
+      catch (e) { return finish({ ok: false, events: 0, error: 'EventSource 构造失败: ' + e.message }); }
+      es.addEventListener('init', function () { events += 1; if (firstMs === null) firstMs = Math.round(performance.now() - t0); });
+      es.addEventListener('state', function () { events += 1; if (firstMs === null) firstMs = Math.round(performance.now() - t0); });
+      setTimeout(function () {
+        if (events > 0) finish({ ok: true, events: events, ms: firstMs });
+        else finish({ ok: false, events: 0, error: '2.5s 内没收到 init/state 事件' });
+      }, 2500);
+      es.onerror = function () { /* 浏览器自动重连；成败看 2.5s 后的事件数 */ };
+    });
+  }
+
+  function report(useBeacon) {
+    var body = JSON.stringify(diag);
+    if (useBeacon) {
+      if (!navigator.sendBeacon) return Promise.resolve(false);
+      try { return Promise.resolve(navigator.sendBeacon(BASE + '/report', body)); }
+      catch (e) { return Promise.resolve(false); }
+    }
+    return fetch(BASE + '/report', { method: 'POST', mode: 'cors', headers: { 'Content-Type': 'application/json' }, body: body })
+      .then(function () { return true; }).catch(function () { return false; });
+  }
+
+  var attempt = 0, MAX = 6, retryTimer = null;
+
+  function run() {
+    attempt += 1;
+    banner.className = 'wait';
+    banner.textContent = '第 ' + attempt + ' 次测试：' + BASE;
+    diag.results = {};
+    diag.attempt = attempt;
+    diag.at = new Date().toISOString();
+    render();
+    Promise.all([testFetch(), testSSE()]).then(function (res) {
+      var f = res[0], s = res[1];
+      diag.results = { fetch: f, sse: s };
+      var ok = f.ok && s.ok;
+      render();
+      banner.className = ok ? 'pass' : 'fail';
+      banner.textContent = ok
+        ? '✓ 壁纸能访问本地 daemon：fetch 与 SSE 都通'
+        : '✗ 访问本地 daemon 失败 — 具体错误见下方';
+      report(!f.ok).then(function (sent) {
+        if (!ok && sent === false) noteEl.textContent = '回传也失败了（daemon 不可达或 CEF 禁止连接），仍会重试。';
+      });
+      if (ok) {
+        noteEl.textContent = '成功。daemon 已收到本次回传，可以关闭壁纸。';
+        if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+      } else if (attempt < MAX) {
+        noteEl.textContent = '3 秒后重试（' + attempt + '/' + MAX + '）…';
+        retryTimer = setTimeout(run, 3000);
+      } else {
+        noteEl.textContent = '已重试 ' + MAX + ' 次。若 daemon 确认在运行，说明 WE 的 CEF 不允许访问本地端口。';
+      }
+    });
+  }
+
+  stampEl.textContent = 'DSH spike · ' + new Date().toLocaleString();
+  setInterval(function () {
+    stampEl.textContent = 'DSH spike · ' + new Date().toLocaleString();
+  }, 1000);
+  run();
+})();
+</script>
+</body>
+</html>

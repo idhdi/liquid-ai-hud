@@ -1,0 +1,5 @@
+.chrome-qa/
+node_modules/
+lab/shots/*.png
+spike/shots/*.png
+spike/reports.jsonl

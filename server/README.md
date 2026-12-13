@@ -1,0 +1,139 @@
+# HUD daemon（核心版 + GPU 采集）
+
+状态：可运行的本地服务核心。**已实现**上报、快照、SSE、状态机、nvidia-smi GPU 采集；**尚未**接 SDK。
+
+只监听回环：`127.0.0.1:17861`（`HUD_PORT` / `HUD_HOST` 可改）。
+
+## 跑起来
+
+```powershell
+node server/daemon.mjs
+```
+
+默认 `HUD_GPU=auto`：有 NVIDIA 独显就用 nvidia-smi 采温度 / 利用率 / 显存 / 功耗；没装驱动或没独显就静默关掉，不影响其它功能。推理在云端、或只想用 780M 时：
+
+```powershell
+$env:HUD_GPU='off'; node server/daemon.mjs
+```
+
+冒烟（另开终端，约 26s）：
+
+```powershell
+node server/tools/fake.mjs
+```
+
+GPU 采集的单元与真机检查：
+
+```powershell
+node server/tools/gpu-check.mjs             # 12/12，不需要显卡
+node server/tools/gpu-check.mjs --real      # 13/13，真机读 nvidia-smi
+node server/tools/gpu-daemon-check.mjs      # 8/8，起临时 daemon 验证接入
+```
+
+> 在 DSH 沙箱里跑 `--real` / `gpu-daemon-check` 需要放行子进程（沙箱内 `spawn` 返回 EPERM）；普通终端直接跑即可。
+
+## API
+
+### POST /api/report
+
+应用在每次状态变化、每个 token chunk、每次采样时调；字段都可选。
+
+```json
+{ "state": "streaming", "tokens": 8, "temp": 63, "queue": 2, "source": "deepseek" }
+```
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `state` | `idle\|thinking\|streaming\|done` | 显式状态，立即生效 |
+| `tokens` | number | 自上次上报以来的 token 增量；> 0 表示正在生成 |
+| `temp` | number | GPU 温度（可选，0–150） |
+| `queue` | number | 排队深度（0–64） |
+| `source` | string | 调试用，写进日志 |
+
+返回 `{ ok, snapshot }`；非法值返回 400。
+
+### GET /api/snapshot
+
+```json
+{
+  "seq": 12, "ts": 1760000000000, "state": "streaming", "stalled": false,
+  "tps": 32, "tokensTotal": 96, "temp": 63, "tempSource": "gpu", "queue": 2,
+  "heat": 0.21, "since": 1400, "uptime": 93000,
+  "gpu": {
+    "mode": "auto", "ok": true, "disabled": false, "error": null, "ageMs": 1200,
+    "name": "NVIDIA GeForce RTX 5050 Laptop GPU",
+    "tempC": 44, "utilPct": 0, "memUsedMiB": 0, "memTotalMiB": 8151, "powerW": 3.6
+  }
+}
+```
+
+`since` 是进入当前状态的毫秒数；`uptime` 是 daemon 运行时长。
+`temp` 永远是调用方上报的值（可能为 `null`）；`tempSource` 表示热层实际用的温度来源（`gpu` / `report` / `null`）。
+`gpu.ok=false` 时 `gpu` 的所有数值字段都是 `null`（不展示过期数据）；`gpu.disabled=true` 说明采集已关闭（没卡、`HUD_GPU=off` 或连续失败）。
+
+### GET /events
+
+SSE。连接时先发 `event: init`，之后状态/停滞后立即发 `event: snapshot`，平时每秒一次；15s 心跳注释行。断线由浏览器重连（`retry: 2000`）。
+
+### GET /health
+
+`{ ok, state, uptime, gpu: { mode, ok, disabled } }`。
+
+## GPU 采集
+
+| 环境变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `HUD_GPU` | `auto` | `auto` 有就采、没有静默关；`nvidia` 同上但会打日志；`off` 完全不碰 GPU |
+| `HUD_GPU_CMD` | `nvidia-smi` | 可执行文件名，测试可替换 |
+| `HUD_GPU_INDEX` | `0` | 多卡时的 GPU 序号 |
+| `HUD_GPU_INTERVAL` | `2500` | 轮询间隔毫秒 |
+
+- 一次 `nvidia-smi --query-gpu=temperature.gpu,utilization.gpu,memory.used,memory.total,power.draw,name --format=csv,noheader,nounits`，只读、无驱动依赖。
+- 失败处理：`ENOENT` 立即关闭；其它错误连续 5 次关闭；同步抛错（如 `spawn EPERM`）也按失败计，不会打崩 daemon。关闭直到进程重启，避免刷日志。
+- 采样超过 `max(6s, 4×间隔)` 视为过期，`ok=false`、数值置 `null`。
+
+## 状态机
+
+| 规则 | 行为 |
+| --- | --- |
+| 收到 `tokens > 0` | 进入 `streaming`；若之前 stalled 则解冻 |
+| `streaming` 且 5s 无 token | `stalled = true`（状态仍是 streaming） |
+| stalled 后恢复 token | `stalled = false` |
+| `done` | 保持 2.5s，然后回 `idle` |
+| `thinking` 10s 无后续上报 | 回 `idle`（防应用崩溃卡住） |
+| stalled 持续 30s 无 token | 回 `idle`（防永远冻结） |
+
+`tps` 是最近 3s 窗口的滑动平均；`heat` 是 `temp` + `queue` 的 30s EMA（0–1），与 lab 暖层同一口径。温度取 GPU 采样（新鲜时）优先，没有才用上报值；`queue` 始终来自上报，不受 GPU 影响。
+
+## 已验证
+
+`fake.mjs` 13/13：
+
+- thinking → token 自动 streaming，tps 32
+- 停 token 5s → stalled（HTTP 与 SSE 两侧都确认）
+- 恢复 token → 解冻
+- done 2.5s → idle
+- thinking 10s → idle
+- 非法状态 400；OPTIONS 预检 204 + `ACAO: *`；SSE 带 CORS
+
+`gpu-check.mjs --real` 13/13（本机 RTX 5050 Laptop）：
+
+- 解析正常 / 全 N/A / 警告行 / 垃圾输入
+- 采样成功后 `ok=true`；超过 `staleMs` 后 `ok=false` 且不带旧数
+- 连续 5 次失败关闭；`ENOENT` 关闭并留原因；瞬时失败可恢复；`run` 同步抛错不崩
+- 真机读到 `44°C, 0%, 0/8151 MiB, 3.6W`
+
+`gpu-daemon-check.mjs` 8/8：
+
+- `auto`：health 带 gpu、snapshot 有真实采样、GPU 采样优先于上报温度（上报 80 被忽略）
+- `off`：不采集、`tempSource=null`，上报 80 后回落到 `report`
+
+`gpu-hud-check.mjs`（lab 侧）7/7：HUD 显示 `RTX 5050 · 44°C · 0% · 0/8151 MiB`，温度取 GPU 采样，live 下滑块只读。
+
+## 已知限制 / 下一轮
+
+- **只采 NVIDIA**：nvidia-smi 不覆盖 AMD 780M；推理在云端或换卡时设 `HUD_GPU=off`，靠 `queue` 兜底。`power.draw` 可能返回 `N/A`，解析成 `null`。
+- **lab 已接**：`lab/index.html?live=1&daemon=http://127.0.0.1:17861` 用 `/events` + `/api/snapshot` 驱动（`tools/live-check.mjs` 11/11）。壁纸正式包装还没做。
+- **没有 SDK**：Python / Node 两行接入、100ms 合并、失败开放。
+- 单实例设计：一台机器一个 daemon；多客户端上报会合并，未做优先级。
+- 无鉴权：只监听回环，能读端口的本机进程都能读写。

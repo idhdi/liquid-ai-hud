@@ -1,0 +1,11 @@
+{
+  "description": "DSH local daemon fetch/SSE probe (temporary; safe to delete)",
+  "file": "index.html",
+  "general": {
+    "properties": {}
+  },
+  "tags": ["Abstract"],
+  "title": "DSH Probe",
+  "type": "web",
+  "version": 1
+}

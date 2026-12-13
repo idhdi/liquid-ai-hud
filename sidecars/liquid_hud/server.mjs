@@ -20,6 +20,10 @@ process.on('unhandledRejection', (reason) => fatalError('unhandledRejection', re
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = path.join(__dirname, 'web');
 const HOST = '127.0.0.1';
+if (process.env.HUD_HOST !== undefined && process.env.HUD_HOST !== HOST) {
+  console.error(`[Liquid AI HUD] HUD_HOST 仅支持本机地址 ${HOST}。`);
+  process.exit(2);
+}
 const DEFAULT_PORT = 4173;
 
 const portKey = process.env.HUD_PORT === undefined ? 'PORT' : 'HUD_PORT';
