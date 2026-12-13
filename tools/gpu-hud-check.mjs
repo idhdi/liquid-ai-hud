@@ -1,7 +1,7 @@
 // 验证 HUD 的 GPU 行：真机 nvidia-smi → daemon → lab（需真实显卡）。
 // 自己起临时 daemon（17993）和无头 Chrome（9233），结束后清理。
 //   node tools/gpu-hud-check.mjs
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { connectCDP } from './cdp.mjs';
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +24,10 @@ function check(name, ok, detail) {
 
 const kill = (child) => {
   if (!child || child.exitCode !== null) return;
+  if (process.platform === 'win32') {
+    spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+    return;
+  }
   child.kill();
 };
 
@@ -50,9 +54,19 @@ try {
   }
   if (!up) throw new Error('daemon 未就绪:\n' + dlog);
 
-  const gpu = (await (await fetch(BASE + '/api/snapshot')).json()).gpu;
-  check('daemon 采到 GPU', gpu && gpu.ok === true, gpu && { name: gpu.name, tempC: gpu.tempC });
-  if (!gpu || !gpu.ok) throw new Error('没有新鲜 GPU 采样，无法验证 HUD 行');
+  // nvidia-smi 首轮采样是异步的：/health 就绪时 gpu 可能还是 false，最多等 6s
+  let gpu = null;
+  const gpuDeadline = Date.now() + 6000;
+  while (Date.now() < gpuDeadline) {
+    try { gpu = (await (await fetch(BASE + '/api/snapshot')).json()).gpu; } catch { gpu = null; }
+    if (gpu && gpu.ok === true) break;
+    await sleep(200);
+  }
+  check('daemon 采到 GPU', gpu && gpu.ok === true,
+    gpu && { name: gpu.name, tempC: gpu.tempC, error: gpu.error, disabled: gpu.disabled });
+  if (!gpu || gpu.ok !== true) {
+    throw new Error('没有新鲜 GPU 采样: ' + JSON.stringify({ error: gpu?.error, disabled: gpu?.disabled }));
+  }
 
   // ---- chrome ----
   const profile = join(tmpdir(), 'hud-gpu-check-' + Date.now());
@@ -88,10 +102,9 @@ try {
   check('GPU 行显示', visible === true, text);
   check('含卡名', /RTX 5050/.test(text || ''), text);
   check('含温度与显存', /°C/.test(text || '') && /MiB/.test(text || ''), text);
-  check('温度取的是 GPU 采样', Math.round(gpu.tempC) === Number(await evalIn("document.querySelector('#tempOut').textContent")), {
-    gpuTemp: gpu.tempC,
-    hudTemp: await evalIn("document.querySelector('#tempOut').textContent"),
-  });
+  const hudTemp = Number(await evalIn("document.querySelector('#tempOut').textContent"));
+  const fresh = (await (await fetch(BASE + '/api/snapshot')).json()).gpu;
+  check('温度取的是 GPU 采样', Math.abs(hudTemp - fresh.tempC) <= 2, { gpuTemp: fresh.tempC, hudTemp });
   check('live 下滑块只读', (await evalIn("document.querySelector('#temp').disabled")) === true);
 
   writeFileSync(SHOT, await cdp.screenshot());

@@ -8,8 +8,18 @@
 import { createServer } from 'node:http';
 import { createGpuSampler } from './gpu.mjs';
 
-const HOST = process.env.HUD_HOST || '127.0.0.1';
-const PORT = Number(process.env.HUD_PORT || 17861);
+function failConfig(msg) {
+  console.error('[hud] 配置错误: ' + msg);
+  process.exit(2);
+}
+
+const HOST = (process.env.HUD_HOST || '127.0.0.1').trim();
+const rawPort = process.env.HUD_PORT;
+const PORT = rawPort === undefined ? 17861 : Number(rawPort);
+if (!HOST) failConfig('HUD_HOST 不能为空');
+if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) {
+  failConfig('HUD_PORT 无效: ' + JSON.stringify(rawPort) + '（需要 1-65535 的整数）');
+}
 
 // 状态机参数（毫秒）
 const IDLE_AFTER = 10_000;      // thinking 无活动 → idle
@@ -269,7 +279,10 @@ const server = createServer((req, res) => {
       let body = null;
       try { body = raw.trim() === '' ? {} : JSON.parse(raw); }
       catch { return sendJson(res, 400, { ok: false, error: 'invalid JSON' }); }
-      const result = applyReport(body || {});
+      if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+        return sendJson(res, 400, { ok: false, error: 'body must be a JSON object' });
+      }
+      const result = applyReport(body);
       sendJson(res, result.ok ? 200 : 400, result);
     }).catch((err) => {
       sendJson(res, err.message === 'body too large' ? 413 : 400, { ok: false, error: err.message });
@@ -278,6 +291,15 @@ const server = createServer((req, res) => {
   }
 
   sendJson(res, 404, { ok: false, error: 'not found' });
+});
+
+server.on('error', (err) => {
+  if (err && err.code === 'EADDRINUSE') {
+    console.error('[hud] 启动失败: 端口 ' + PORT + ' 已被占用（换 HUD_PORT，或先停掉占用进程）');
+    process.exit(2);
+  }
+  console.error('[hud] 服务器错误: ' + (err && (err.stack || err.message) || err));
+  process.exit(1);
 });
 
 server.listen(PORT, HOST, () => {
@@ -295,3 +317,12 @@ function shutdown() {
 }
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
+
+process.on('uncaughtException', (err) => {
+  console.error('[hud] 未捕获异常: ' + (err && (err.stack || err.message) || err));
+  process.exit(1);
+});
+process.on('unhandledRejection', (reason) => {
+  console.error('[hud] 未处理的 Promise 拒绝: ' + (reason && (reason.stack || reason.message) || reason));
+  process.exit(1);
+});

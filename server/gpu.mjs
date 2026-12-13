@@ -77,6 +77,7 @@ export function createGpuSampler(opts = {}) {
   const staleMs = opts.staleMs ?? Math.max(6000, intervalMs * 4);
   const run = opts.run ?? ((args, cb) => defaultRun(cmd, args, cb));
   const log = opts.log ?? (() => {});
+  if (!MODES.has(modeRaw)) log('未知 HUD_GPU=' + JSON.stringify(modeRaw) + '，按 auto 处理');
 
   const args = ['--query-gpu=' + FIELDS.join(','), '--format=csv,noheader,nounits', '-i', index];
 
