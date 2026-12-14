@@ -18,9 +18,9 @@ export async function runChecks(port, suite) {
   let total = 0;
   let failed = false;
 
-  function spawnDaemon(portValue = port) {
+  function spawnDaemon(portValue = port, envOverrides = {}) {
     const child = spawn(process.execPath, [daemonPath], {
-      env: { ...process.env, HUD_HOST: '127.0.0.1', HUD_PORT: String(portValue), HUD_GPU: 'off' },
+      env: { ...process.env, HUD_HOST: '127.0.0.1', HUD_PORT: String(portValue), HUD_GPU: 'off', ...envOverrides },
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
     });
@@ -34,13 +34,14 @@ export async function runChecks(port, suite) {
       resolve({ code, output, spawnError });
     }));
     children.push({ child, closed });
-    return { child, closed, get output() { return output; } };
+    return { child, closed, get output() { return output; }, get spawnError() { return spawnError; } };
   }
 
   async function startDaemon() {
     const daemon = spawnDaemon();
     const deadline = Date.now() + 8000;
     while (Date.now() < deadline) {
+      if (daemon.spawnError) throw daemon.spawnError;
       if (daemon.child.exitCode !== null || daemon.child.signalCode !== null) break;
       if (daemon.output.includes('listening on ' + base)) return;
       await delay(50);
@@ -84,10 +85,11 @@ export async function runChecks(port, suite) {
     await suite({ check, request, report, spawnDaemon, exitResult });
   } catch (error) {
     failed = true;
-    console.error(error.message);
+    total++;
+    console.error('FAIL  套件中止: ' + error.message);
   } finally {
     const cleanup = await Promise.allSettled(children.map(async ({ child, closed }) => {
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      if (child.pid && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
       await within(closed, 3000, '未能清理临时 daemon');
     }));
     for (const result of cleanup) {

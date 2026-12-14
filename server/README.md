@@ -30,7 +30,7 @@ node server/tools/gpu-check.mjs --real      # 13/13，真机读 nvidia-smi
 node server/tools/gpu-daemon-check.mjs      # 8/8，起临时 daemon 验证接入
 ```
 
-> 在 DSH 沙箱里跑 `--real` / `gpu-daemon-check` 需要放行子进程（沙箱内 `spawn` 返回 EPERM）；普通终端直接跑即可。
+> 在 DSH 沙箱里跑 `--real`、`gpu-daemon-check` 和三个 `*-check.mjs`（`startup`/`api`/`hardening`）需要放行子进程（沙箱内 `spawn` 返回 EPERM）；普通终端直接跑即可。
 
 ## 退出码
 
@@ -140,6 +140,12 @@ SSE。连接时先发 `event: init`，之后状态/停滞后立即发 `event: sn
 - `off`：不采集、`tempSource=null`，上报 80 后回落到 `report`
 
 `gpu-hud-check.mjs`（lab 侧）7/7：HUD 显示 `RTX 5050 · 44°C · 0% · 0/8151 MiB`，温度取 GPU 采样，live 下滑块只读。
+
+`startup-check.mjs` 6/6、`api-check.mjs` 12/12、`hardening-check.mjs` 6/6（均自启临时 daemon）：
+
+- 端口占用、非法 `HUD_PORT` 和空白 `HUD_HOST` 均退出 2，端口占用提示无 Node 内部栈
+- 非对象 body（数组/字符串/数字/布尔/null）与非法字段 400，空 body 200，400 带 CORS
+- 定长和分块的 100 KiB 请求体均返回 413 JSON；SSE 断开后 `sseClients` 归零；413 和 SSE 断开后进程存活
 
 ## 已知限制 / 下一轮
 

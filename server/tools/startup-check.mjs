@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { runChecks } from './check-daemon.mjs';
 
-await runChecks(17994, async ({ check, request, spawnDaemon, exitResult }) => {
+const port = 17994;
+await runChecks(port, async ({ check, request, spawnDaemon, exitResult }) => {
   async function assertHealthy() {
     const response = await request('/health');
     assert.equal(response.status, 200);
@@ -24,5 +25,11 @@ await runChecks(17994, async ({ check, request, spawnDaemon, exitResult }) => {
     assert.equal(code, 2, output);
     assert.match(output, /HUD_PORT/);
   });
+  await check('HUD_HOST 空白返回退出码 2', async () => {
+    const { code, output } = await exitResult(spawnDaemon(port, { HUD_HOST: '   ' }));
+    assert.equal(code, 2, output);
+    assert.match(output, /HUD_HOST/);
+  });
+
   await check('首次启动的 daemon 仍可用', assertHealthy);
 });

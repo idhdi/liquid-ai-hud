@@ -8,6 +8,33 @@ await runChecks(17996, async ({ check, report, request }) => {
     assert.equal(response.status, 413);
     assert.equal(data.error, 'body too large');
   });
+
+  await check('chunked 100 KiB 请求体也返回 413', async () => {
+    const encoder = new TextEncoder();
+    const prefix = '{"pad":"';
+    const suffix = '"}';
+    const paddingSize = 100 * 1024 - prefix.length - suffix.length;
+    const chunkSize = 12_800;
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(encoder.encode(prefix));
+        for (let offset = 0; offset < paddingSize; offset += chunkSize) {
+          controller.enqueue(encoder.encode('x'.repeat(Math.min(chunkSize, paddingSize - offset))));
+        }
+        controller.enqueue(encoder.encode(suffix));
+        controller.close();
+      },
+    });
+    const response = await request('/api/report', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body,
+      duplex: 'half',
+    });
+    assert.equal(response.status, 413);
+    assert.equal((await response.json()).error, 'body too large');
+  });
+
   async function health(signal) {
     const response = await request('/health', signal ? { signal } : {});
     assert.equal(response.status, 200);
