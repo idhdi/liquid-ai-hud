@@ -16,7 +16,7 @@ node server/daemon.mjs
 $env:HUD_GPU='off'; node server/daemon.mjs
 ```
 
-冒烟（另开终端，约 26s）：
+冒烟（另开终端，约 19s）：
 
 ```powershell
 node server/tools/fake.mjs
@@ -31,6 +31,14 @@ node server/tools/gpu-daemon-check.mjs      # 8/8，起临时 daemon 验证接�
 ```
 
 > 在 DSH 沙箱里跑 `--real` / `gpu-daemon-check` 需要放行子进程（沙箱内 `spawn` 返回 EPERM）；普通终端直接跑即可。
+
+## 退出码
+
+| 码 | 含义 |
+| --- | --- |
+| 0 | 正常退出（SIGINT / SIGTERM） |
+| 1 | 运行期未捕获异常或服务器错误 |
+| 2 | 启动/配置错误：HUD_PORT 非法、端口被占用、HUD_HOST 为空 |
 
 ## API
 
@@ -51,6 +59,9 @@ node server/tools/gpu-daemon-check.mjs      # 8/8，起临时 daemon 验证接�
 | `source` | string | 调试用，写进日志 |
 
 返回 `{ ok, snapshot }`；非法值返回 400。
+
+JSON 请求体的顶层必须是非数组对象，否则返回 400，错误信息为 `body must be a JSON object`。空请求体仍按 `{}` 处理。
+请求体超过 64 KB（65,536 字节）时返回 413，错误信息为 `body too large`，响应包含 `limit`（字节）和 `Connection: close` 响应头。
 
 ### GET /api/snapshot
 
@@ -77,7 +88,7 @@ SSE。连接时先发 `event: init`，之后状态/停滞后立即发 `event: sn
 
 ### GET /health
 
-`{ ok, state, uptime, gpu: { mode, ok, disabled } }`。
+`{ ok, state, uptime, sseClients, gpu: { mode, ok, disabled } }`。其中 `sseClients` 是当前 SSE 客户端数。
 
 ## GPU 采集
 

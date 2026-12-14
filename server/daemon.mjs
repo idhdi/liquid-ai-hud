@@ -79,11 +79,20 @@ function snapshot() {
   };
 }
 
+function dropClient(res, why) {
+  if (!clients.delete(res)) return;
+  log('sse drop, clients=' + clients.size + ' (' + why + ')');
+}
+
 function broadcast() {
   lastBroadcastAt = Date.now();
   const msg = 'event: snapshot\ndata: ' + JSON.stringify(snapshot()) + '\n\n';
   for (const res of clients) {
-    try { res.write(msg); } catch { clients.delete(res); }
+    if (res.destroyed || res.writableEnded) {
+      dropClient(res, 'dead');
+      continue;
+    }
+    res.write(msg);
   }
 }
 
@@ -216,21 +225,43 @@ function sendJson(res, code, obj) {
   res.end(JSON.stringify(obj));
 }
 
-function readBody(req, limit = 64 * 1024) {
+const MAX_BODY = 64 * 1024;
+
+function readBody(req, limit = MAX_BODY) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
+    let settled = false;
+
+    req.on('error', (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    });
+
+    function rejectTooLarge() {
+      settled = true;
+      chunks.length = 0;
+      req.resume();
+      reject(Object.assign(new Error('body too large'), { statusCode: 413 }));
+    }
+
+    const declared = Number(req.headers['content-length']);
+    if (Number.isFinite(declared) && declared > limit) {
+      return rejectTooLarge();
+    }
+
     req.on('data', (c) => {
+      if (settled) return;
       size += c.length;
-      if (size > limit) {
-        reject(new Error('body too large'));
-        req.destroy();
-        return;
-      }
+      if (size > limit) return rejectTooLarge();
       chunks.push(c);
     });
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-    req.on('error', reject);
+    req.on('end', () => {
+      if (settled) return;
+      settled = true;
+      resolve(Buffer.concat(chunks).toString('utf8'));
+    });
   });
 }
 
@@ -249,6 +280,7 @@ const server = createServer((req, res) => {
       ok: true,
       state: st.state,
       uptime: Date.now() - st.booted,
+      sseClients: clients.size,
       gpu: { mode: g.mode, ok: g.ok, disabled: g.disabled },
     });
   }
@@ -269,8 +301,15 @@ const server = createServer((req, res) => {
     res.write('event: init\ndata: ' + JSON.stringify(snapshot()) + '\n\n');
     clients.add(res);
     log('sse open, clients=' + clients.size);
-    const hb = setInterval(() => { try { res.write(': hb ' + Date.now() + '\n\n'); } catch { /* ignore */ } }, 15_000);
-    req.on('close', () => { clearInterval(hb); clients.delete(res); log('sse close, clients=' + clients.size); });
+    const hb = setInterval(() => {
+      if (res.destroyed || res.writableEnded) {
+        clearInterval(hb);
+        return dropClient(res, 'dead');
+      }
+      res.write(': hb ' + Date.now() + '\n\n');
+    }, 15_000);
+    req.on('close', () => { clearInterval(hb); dropClient(res, 'close'); });
+    res.on('error', () => { clearInterval(hb); dropClient(res, 'error'); });
     return;
   }
 
@@ -285,7 +324,17 @@ const server = createServer((req, res) => {
       const result = applyReport(body);
       sendJson(res, result.ok ? 200 : 400, result);
     }).catch((err) => {
-      sendJson(res, err.message === 'body too large' ? 413 : 400, { ok: false, error: err.message });
+      if (err.statusCode === 413) {
+        cors(res);
+        res.writeHead(413, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+          Connection: 'close',
+        });
+        return res.end(JSON.stringify({ ok: false, error: 'body too large', limit: MAX_BODY }));
+      }
+      if (!res.headersSent) sendJson(res, 400, { ok: false, error: err.message || 'bad request' });
     });
     return;
   }
@@ -309,14 +358,17 @@ server.listen(PORT, HOST, () => {
 
 const timer = setInterval(tick, TICK);
 
-function shutdown() {
+function shutdown(code = 0) {
   clearInterval(timer);
   gpu.stop();
-  server.close();
-  process.exit(0);
+  for (const res of clients) { try { res.end(); } catch { /* ignore */ } }
+  clients.clear();
+  const done = () => process.exit(code);
+  server.close(done);
+  setTimeout(done, 500).unref();
 }
-process.on('SIGINT', shutdown);
-process.on('SIGTERM', shutdown);
+process.on('SIGINT', () => shutdown(0));
+process.on('SIGTERM', () => shutdown(0));
 
 process.on('uncaughtException', (err) => {
   console.error('[hud] 未捕获异常: ' + (err && (err.stack || err.message) || err));

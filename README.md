@@ -29,6 +29,9 @@ daemon 支持 **Node.js 18 及以上**。工具脚本请使用 **Node.js 22 及�
 
 | npm run 后的命令 | 用途与前提 |
 | --- | --- |
+| startup-check | 自启临时 daemon，验证端口占用与非法 HUD_PORT 的退出码 2 |
+| api-check | 自启临时 daemon，验证 /api/report 的 body 校验（非对象 400） |
+| hardening-check | 自启临时 daemon，验证 413、SSE 断开清理与异常后存活 |
 | gpu-check | GPU 模拟测试，无需显卡 |
 | gpu-check:real | 额外调用本机 nvidia-smi |
 | gpu-daemon-check | 自启临时 daemon，验证 GPU 自动采集与关闭模式，需 nvidia-smi |
@@ -39,6 +42,8 @@ daemon 支持 **Node.js 18 及以上**。工具脚本请使用 **Node.js 22 及�
 | spike-check -- URL out.png | 运行 spike 页面探针 |
 
 live-check、shot、probe 和 spike-check 需要浏览器在本机 9222 端口提供 CDP。URL 含有 & 时请用引号包住整个 URL。
+
+> PowerShell 里若 `npm` 被 ExecutionPolicy 拦住（`npm.ps1 cannot be loaded`），改用 `npm.cmd run ...`，或 `Set-ExecutionPolicy -Scope Process Bypass` 后重试。
 
 直接双击 `lab/index.html`（Chrome / Edge 111+）。纯静态，无构建、无依赖。
 
@@ -160,6 +165,7 @@ HUD 里的读数是 lab 工具；`clean=1` 后只剩环境光。正式壁纸的�
 - **截图/录屏**：`clean=1` + `instant=1`，HUD `display:none`，不会残留半透明面板。
 - **live 模式**：`tools/live-check.mjs` 11/11 —— SSE 连上、thinking/streaming/done 跟随 daemon、done 2.5s 回 idle、daemon 不可达 4s 回落 idle。
 - **GPU 采集**：`server/tools/gpu-check.mjs` 13/13（真机读到 `RTX 5050 · 44°C · 0/8151 MiB · 3.6W`）；`gpu-daemon-check.mjs` 8/8（GPU 采样优先于上报温度、`off` 回落到上报值）；`tools/gpu-hud-check.mjs` 7/7（HUD 行显示 `RTX 5050 · 44°C · 0% · 0/8151 MiB`，见 live-gpu.png（本地截图））。
+- **daemon 健壮性**（2026-12-13）：`startup-check` 5/5（端口占用/非法 HUD_PORT 退出码 2）、`api-check` 12/12（非对象 body 400）、`hardening-check` 5/5（100 KB body → 413、SSE 断开后 `sseClients` 归零、进程存活）。
 
 ---
 
@@ -173,7 +179,7 @@ Wallpaper Engine 2.8.42 的 Web 壁纸实测可行：CEF 是 Chromium 146，`fet
 
 ## Daemon（核心版 + GPU 采集，2026-11-21）
 
-`server/daemon.mjs` 跑在 `127.0.0.1:17861`：上报 API、快照、SSE、状态机（token → streaming、5s → stalled、done 2.5s → idle、thinking 10s → idle），以及 nvidia-smi GPU 采集（`HUD_GPU=auto|nvidia|off`）。`server/tools/fake.mjs` 端到端 13/13，GPU 相关 13/13 + 8/8 + 7/7 全过。
+`server/daemon.mjs` 跑在 `127.0.0.1:17861`：上报 API、快照、SSE、状态机（token → streaming、5s → stalled、done 2.5s → idle、thinking 10s → idle），以及 nvidia-smi GPU 采集（`HUD_GPU=auto|nvidia|off`）。`server/tools/fake.mjs` 端到端 13/13，`gpu-check` 12/12（单元）/ 13/13（`--real`）+ `gpu-daemon-check` 8/8 + `gpu-hud-check` 7/7 全过。
 
 lab 已接（`?live=1`），SDK 还没做。协议、环境变量和验证见 [server/README.md](server/README.md)。
 
@@ -213,7 +219,7 @@ lab 已接（`?live=1`），SDK 还没做。协议、环境变量和验证见 [s
 
 1. **你看一遍四态**：1m / 3m，给“太亮 / 太暗 / 太抢 / 认不出”的具体反馈，定第一眼签名方向。
 2. **WE fetch spike** ✅ 2026-11-21 通过：WE Web 壁纸可访问 `127.0.0.1`，fetch / SSE 正常，详情见 [spike/README.md](spike/README.md)。
-3. **daemon + SSE** ⏳ 核心、lab live、GPU 采集已通（`fake.mjs` 13/13、`live-check.mjs` 11/11、GPU 13/13 + 8/8 + 7/7）；剩：Python/Node SDK。
+3. **daemon + SSE** ⏳ 核心、lab live、GPU 采集已通（`fake.mjs` 13/13、`live-check.mjs` 11/11、`gpu-check` 12/12（单元）/ 13/13（`--real`）+ `gpu-daemon-check` 8/8 + `gpu-hud-check` 7/7）；剩：Python/Node SDK。
 4. **Python / Node SDK**：两行接入，失败开放，100ms 合并。
 
 ---
@@ -223,6 +229,7 @@ lab 已接（`?live=1`），SDK 还没做。协议、环境变量和验证见 [s
 ```
 liquid-ai-hud/
   README.md
+  package.json          # npm 命令入口（daemon / smoke / 各类检查）
   lab/
     index.html          # 场景 + lab HUD
     lab.css             # 状态令牌、水层、热层、焦散、HUD
@@ -234,6 +241,7 @@ liquid-ai-hud/
       live-offline.png   # daemon 断开回落
       live-gpu.png       # live + GPU 采集（HUD 显示温度/占用）
   tools/
+    cdp.mjs             # 共享 CDP 客户端（connect / evaluate / waitFor / screenshot）
     shot.mjs            # CDP 真实时间截图（支持 4K）
     probe.mjs           # CDP 轮询自动演示时间轴
     contact_sheet.py    # 拼四态对照图（Pillow）
@@ -250,6 +258,9 @@ liquid-ai-hud/
     daemon.mjs          # 本地状态 / 快照 / SSE 服务（核心版）
     gpu.mjs             # nvidia-smi 采集器（auto / nvidia / off）
     tools/fake.mjs      # 端到端驱动与断言（13/13）
+    tools/startup-check.mjs    # 启动与配置错误（退出码 2）
+    tools/api-check.mjs        # body 校验（非对象 400）
+    tools/hardening-check.mjs  # 413、SSE 清理、异常存活
     tools/gpu-check.mjs # 解析 / 新鲜度 / 失败关闭，--real 走真机（13/13）
     tools/gpu-daemon-check.mjs # daemon 集成：auto 优先、off 回落（8/8）
     README.md           # API、状态机、GPU 环境变量说明
