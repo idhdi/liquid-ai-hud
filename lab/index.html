@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <title>Liquid AI · State Lab</title>
+  <link rel="stylesheet" href="lab.css" />
+</head>
+<body>
+  <main id="scene" class="scene" data-state="idle">
+    <div class="bg" aria-hidden="true"></div>
+
+    <div class="water" aria-hidden="true">
+      <div class="shaft s1" data-motion="shaft1"></div>
+      <div class="shaft s2" data-motion="shaft2"></div>
+      <div class="blob b1" data-motion="blob1"></div>
+      <div class="blob b2" data-motion="blob2"></div>
+      <div class="blob b3" data-motion="blob3"></div>
+      <div class="blob b4" data-motion="blob4"></div>
+    </div>
+
+    <svg class="caustics" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <g>
+        <path class="c1" d="M -100 230 C 180 150 380 300 640 250 S 1040 150 1260 240 S 1520 320 1700 230" />
+        <path class="c2" d="M -100 360 C 220 420 440 250 700 330 S 1080 450 1300 340 S 1540 270 1700 350" />
+        <path class="c3" d="M -100 150 C 260 210 480 100 760 170 S 1120 260 1340 160 S 1580 110 1700 160" />
+        <path class="c4" d="M -100 470 C 240 520 460 390 720 450 S 1100 540 1320 450 S 1560 400 1700 470" />
+        <path class="c5" d="M 240 90 C 380 140 520 70 700 110 S 980 170 1140 100" />
+      </g>
+    </svg>
+
+    <div class="surface" data-motion="surface"></div>
+
+    <div class="heat" aria-hidden="true"></div>
+    <div class="flashfx" aria-hidden="true"></div>
+    <div id="ripples" class="ripples" aria-hidden="true"></div>
+    <div class="vignette" aria-hidden="true"></div>
+    <div class="grain" aria-hidden="true"></div>
+
+    <section id="hud" class="hud" aria-label="State Lab 控制台">
+      <header class="hud-head">
+        <span class="hud-title">STATE LAB</span>
+        <span id="fps" class="hud-fps">-- fps</span>
+      </header>
+
+      <div class="hud-readout">
+        <span id="stateLabel" class="state-name" aria-live="polite">idle</span>
+        <span id="stallBadge" class="badge" hidden>stalled</span>
+        <span id="liveBadge" class="badge live" hidden>live</span>
+      </div>
+
+      <p id="gpuLine" class="hud-gpu" hidden></p>
+
+      <nav class="states" role="group" aria-label="状态切换">
+        <button type="button" data-set-state="idle" aria-pressed="true"><span>1</span>idle</button>
+        <button type="button" data-set-state="thinking" aria-pressed="false"><span>2</span>thinking</button>
+        <button type="button" data-set-state="streaming" aria-pressed="false"><span>3</span>streaming</button>
+        <button type="button" data-set-state="done" aria-pressed="false"><span>4</span>done</button>
+      </nav>
+
+      <div class="row">
+        <label for="tps">tokens/s</label>
+        <input id="tps" type="range" min="0" max="120" step="1" value="0" />
+        <output id="tpsOut" for="tps">0</output>
+      </div>
+      <div class="row">
+        <label for="temp">GPU °C</label>
+        <input id="temp" type="range" min="30" max="95" step="1" value="52" />
+        <output id="tempOut" for="temp">52</output>
+      </div>
+      <div class="row">
+        <label for="queue">queue</label>
+        <input id="queue" type="range" min="0" max="12" step="1" value="0" />
+        <output id="queueOut" for="queue">0</output>
+      </div>
+
+      <div class="hud-foot">
+        <label class="check"><input id="stall" type="checkbox" /> stall</label>
+        <label class="check"><input id="demo" type="checkbox" /> auto demo</label>
+      </div>
+
+      <div class="hud-meta">
+        <span>ripple <b id="metaRipple">0.0</b>/s</span>
+        <span>heat <b id="metaHeat">0</b>%</span>
+        <span>rate <b id="metaRate">0</b>/s</span>
+      </div>
+
+      <p id="hint" class="hint">1–4 状态 · S 停滞 · Space 演示 · H 隐藏 · F 全屏</p>
+    </section>
+
+    <button id="reveal" class="reveal" type="button" aria-label="显示控制台" hidden>◉</button>
+  </main>
+  <script src="lab.js"></script>
+</body>
+</html>
