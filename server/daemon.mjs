@@ -1,7 +1,7 @@
 // Liquid AI HUD daemon — local state / snapshot / SSE service.
 //
 // 本地 AI 应用通过 POST /api/report 上报；壁纸与浏览器 HUD 通过 GET /events 订阅。
-// 只监听回环地址，不面向外网；无认证（本机进程可读写，和设计一致）。
+// 默认监听回环地址。HTTP 请求校验 Origin，兼容本机工具和 file:// 客户端。
 //
 // 环境变量: HUD_HOST（默认 127.0.0.1）、HUD_PORT（默认 17861）
 //           HUD_GPU / HUD_GPU_CMD / HUD_GPU_INDEX / HUD_GPU_INTERVAL（见 gpu.mjs）
@@ -37,6 +37,7 @@ const log = (...args) => console.log(new Date().toISOString(), '[hud]', ...args)
 // GPU 温度源：推理跑在独显上时，热层优先用这里的真实温度；没有新鲜值才回落到上报的 temp。
 const gpu = createGpuSampler({ mode: process.env.HUD_GPU, log });
 
+const MAX_SSE_BUFFER = 256 * 1024;
 const clients = new Set();
 let seq = 0;
 let lastBroadcastAt = 0;
@@ -84,6 +85,13 @@ function dropClient(res, why) {
   log('sse drop, clients=' + clients.size + ' (' + why + ')');
 }
 
+function writeSse(res, msg) {
+  if (!res.write(msg) && res.writableLength > MAX_SSE_BUFFER) {
+    dropClient(res, 'slow');
+    res.destroy();
+  }
+}
+
 function broadcast() {
   lastBroadcastAt = Date.now();
   const msg = 'event: snapshot\ndata: ' + JSON.stringify(snapshot()) + '\n\n';
@@ -92,7 +100,7 @@ function broadcast() {
       dropClient(res, 'dead');
       continue;
     }
-    res.write(msg);
+    writeSse(res, msg);
   }
 }
 
@@ -106,7 +114,7 @@ function setState(next, reason) {
   st.doneAt = next === 'done' ? Date.now() : 0;
   if (next === 'idle') { st.tps = 0; st.lastTokenAt = 0; }
   if (changed) {
-    log('state=' + next + (reason ? ' (' + reason + ')' : '') + (st.stalled ? '' : ''));
+    log('state=' + next + (reason ? ' (' + reason + ')' : ''));
     return true;
   }
   return false;
@@ -208,6 +216,12 @@ function tick() {
 
 // ---- HTTP ----
 
+function isAllowedOrigin(origin) {
+  if (origin === undefined || origin === 'null') return true;
+  const loopback = /^http:\/\/(?:127\.0\.0\.1|localhost)(?::([0-9]{1,5}))?$/.exec(origin);
+  return loopback !== null && (loopback[1] === undefined || Number(loopback[1]) <= 65535);
+}
+
 function cors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -216,7 +230,6 @@ function cors(res) {
 }
 
 function sendJson(res, code, obj) {
-  cors(res);
   res.writeHead(code, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
@@ -266,10 +279,16 @@ function readBody(req, limit = MAX_BODY) {
 }
 
 const server = createServer((req, res) => {
+  res.setHeader('Vary', 'Origin');
+  if (!isAllowedOrigin(req.headers.origin)) {
+    req.resume();
+    return sendJson(res, 403, { ok: false, error: 'origin not allowed' });
+  }
+  cors(res);
+
   const url = new URL(req.url, 'http://local');
 
   if (req.method === 'OPTIONS') {
-    cors(res);
     res.writeHead(204);
     return res.end();
   }
@@ -290,7 +309,6 @@ const server = createServer((req, res) => {
   }
 
   if (req.method === 'GET' && url.pathname === '/events') {
-    cors(res);
     res.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-store',
@@ -306,9 +324,9 @@ const server = createServer((req, res) => {
         clearInterval(hb);
         return dropClient(res, 'dead');
       }
-      res.write(': hb ' + Date.now() + '\n\n');
+      writeSse(res, ': hb ' + Date.now() + '\n\n');
     }, 15_000);
-    req.on('close', () => { clearInterval(hb); dropClient(res, 'close'); });
+    res.once('close', () => { clearInterval(hb); dropClient(res, 'close'); });
     res.on('error', () => { clearInterval(hb); dropClient(res, 'error'); });
     return;
   }
@@ -325,7 +343,6 @@ const server = createServer((req, res) => {
       sendJson(res, result.ok ? 200 : 400, result);
     }).catch((err) => {
       if (err.statusCode === 413) {
-        cors(res);
         res.writeHead(413, {
           'Content-Type': 'application/json; charset=utf-8',
           'Cache-Control': 'no-store',

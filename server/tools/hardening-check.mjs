@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { runChecks } from './check-daemon.mjs';
 
-await runChecks(17996, async ({ check, report, request }) => {
+await runChecks(async ({ check, report, request }) => {
   await check('100 KiB 请求体返回 413 JSON', async () => {
     const { response, data } = await report('{}' + ' '.repeat(100 * 1024 - 2));
     assert.equal(response.status, 413);

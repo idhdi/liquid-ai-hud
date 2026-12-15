@@ -23,23 +23,25 @@
 
 ### npm 命令
 
-daemon 支持 **Node.js 18 及以上**。工具脚本请使用 **Node.js 22 及以上**，其中 CDP 脚本使用全局 WebSocket。无需安装第三方 npm 依赖。
+daemon 支持 **Node.js 18 及以上**。工具与检查脚本统一要求 **Node.js 22 及以上**。CDP 脚本使用全局 WebSocket，hardening-check 使用 fetch 流式上传和 duplex: half。无需安装第三方 npm 依赖。
 
 在项目根目录运行 `npm run daemon`，另开终端运行 `npm run smoke`。冒烟测试会改变服务状态，默认连接 http://127.0.0.1:17861，可用 BASE 指定测试实例。
 
 | npm run 后的命令 | 用途与前提 |
 | --- | --- |
-| startup-check | 自启临时 daemon，验证端口占用与非法 HUD_PORT 的退出码 2 |
+| startup-check | 自启临时 daemon，验证端口占用、非法 HUD_PORT 和空白 HUD_HOST 的退出码 2 |
 | api-check | 自启临时 daemon，验证 /api/report 的 body 校验（非对象 400） |
 | hardening-check | 自启临时 daemon，验证 413、SSE 断开清理与异常后存活 |
 | gpu-check | GPU 模拟测试，无需显卡 |
 | gpu-check:real | 额外调用本机 nvidia-smi |
 | gpu-daemon-check | 自启临时 daemon，验证 GPU 自动采集与关闭模式，需 nvidia-smi |
 | live-check | 验证在线与离线状态，需先启动 daemon |
-| gpu-hud-check | 自启 daemon 和浏览器，当前断言针对 RTX 5050，可用 HUD_CHROME_PATH 指定浏览器 |
+| gpu-hud-check | 自启 daemon 和 Chromium 浏览器，从 GPU 快照读取型号，可用 HUD_CHROME_PATH 指定浏览器 |
 | shot -- URL out.png | 截取 lab 画面 |
 | probe -- URL | 采样演示状态 |
 | spike-check -- URL out.png | 运行 spike 页面探针 |
+
+startup-check、api-check、hardening-check 和 gpu-hud-check 默认自动选临时 daemon 端口，可用 `HUD_CHECK_PORT` 覆盖。gpu-hud-check 的浏览器调试端口也默认自动分配，可用 `HUD_CHECK_CDP_PORT` 覆盖。两个变量均可设为 `0` 来自动选择。
 
 live-check、shot、probe 和 spike-check 需要浏览器在本机 9222 端口提供 CDP。URL 含有 & 时请用引号包住整个 URL。
 
@@ -165,7 +167,7 @@ HUD 里的读数是 lab 工具；`clean=1` 后只剩环境光。正式壁纸的�
 - **截图/录屏**：`clean=1` + `instant=1`，HUD `display:none`，不会残留半透明面板。
 - **live 模式**：`tools/live-check.mjs` 11/11 —— SSE 连上、thinking/streaming/done 跟随 daemon、done 2.5s 回 idle、daemon 不可达 4s 回落 idle。
 - **GPU 采集**：`server/tools/gpu-check.mjs` 12/12（单元）+ 13/13（`--real`，真机读到 `RTX 5050 · 44°C · 0/8151 MiB · 3.6W`）；`gpu-daemon-check.mjs` 8/8（GPU 采样优先于上报温度、`off` 回落到上报值）；`tools/gpu-hud-check.mjs` 7/7（HUD 行显示 `RTX 5050 · 44°C · 0% · 0/8151 MiB`，见 live-gpu.png（本地截图））。
-- **daemon 健壮性**（2026-12-14）：`startup-check` 6/6（端口占用、非法 `HUD_PORT` 和空白 `HUD_HOST` 均退出 2）、`api-check` 12/12（非对象 body 400）、`hardening-check` 6/6（定长和分块 100 KiB body → 413、SSE 断开后 `sseClients` 归零、进程存活）。
+- **daemon 健壮性**（2026-12-15）：`startup-check` 6/6（端口占用、非法 `HUD_PORT` 和空白 `HUD_HOST` 均退出 2）、`api-check` 14/14（非对象 body 400、外部 Origin 403）、`hardening-check` 6/6（定长和分块 100 KiB body → 413、SSE 断开后 `sseClients` 归零、进程存活）。
 
 ---
 

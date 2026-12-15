@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { pickDaemonPort } from './check-port.mjs';
 
 const daemonPath = fileURLToPath(new URL('../daemon.mjs', import.meta.url));
 
@@ -11,9 +12,10 @@ async function within(promise, ms, message) {
   ]);
 }
 
-export async function runChecks(port, suite) {
+export async function runChecks(suite) {
   const children = [];
-  const base = 'http://127.0.0.1:' + port;
+  let port;
+  let base;
   let passed = 0;
   let total = 0;
   let failed = false;
@@ -81,8 +83,10 @@ export async function runChecks(port, suite) {
   }
 
   try {
+    port = await pickDaemonPort();
+    base = 'http://127.0.0.1:' + port;
     await startDaemon();
-    await suite({ check, request, report, spawnDaemon, exitResult });
+    await suite({ check, request, report, spawnDaemon, exitResult, port });
   } catch (error) {
     failed = true;
     total++;

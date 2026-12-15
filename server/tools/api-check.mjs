@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { runChecks } from './check-daemon.mjs';
 
-await runChecks(17995, async ({ check, report, request }) => {
+await runChecks(async ({ check, report, request }) => {
   await check('空对象返回 200', async () => {
     const { response } = await report('{}');
     assert.equal(response.status, 200);
@@ -38,6 +38,44 @@ await runChecks(17995, async ({ check, report, request }) => {
     const { response } = await report('');
     assert.equal(response.status, 200);
   });
+  await check('拒绝外部 Origin 的写入、读取、SSE 和预检', async () => {
+    const headers = { Origin: 'https://evil.example' };
+    const cases = [
+      ['/api/report', { method: 'POST', body: '{"state":"done"}' }],
+      ['/api/snapshot', {}],
+      ['/events', {}],
+      ['/health', {}],
+      ['/api/report', { method: 'OPTIONS' }],
+    ];
+    for (const [path, options] of cases) {
+      const response = await request(path, { ...options, headers });
+      try {
+        assert.equal(response.status, 403, path);
+        assert.equal(response.headers.get('access-control-allow-origin'), null);
+      } finally {
+        await response.body?.cancel();
+      }
+    }
+    const snapshot = await request('/api/snapshot');
+    assert.equal((await snapshot.json()).state, 'thinking');
+
+    const lookalike = await request('/api/snapshot', {
+      headers: { Origin: 'http://localhost.evil.example' },
+    });
+    assert.equal(lookalike.status, 403);
+    await lookalike.body?.cancel();
+  });
+
+  await check('无 Origin、null 和 HTTP 回环来源允许访问', async () => {
+    for (const origin of [undefined, 'null', 'http://127.0.0.1:9000', 'http://localhost:9000']) {
+      const headers = { 'Content-Type': 'application/json' };
+      if (origin !== undefined) headers.Origin = origin;
+      const response = await request('/api/report', { method: 'POST', headers, body: '{}' });
+      assert.equal(response.status, 200, String(origin));
+      await response.json();
+    }
+  });
+
   await check('400 响应带 Access-Control-Allow-Origin: *', () => {
     assert.equal(invalidResponse?.headers.get('access-control-allow-origin'), '*');
   });

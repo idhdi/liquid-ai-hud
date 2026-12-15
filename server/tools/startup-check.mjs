@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import { runChecks } from './check-daemon.mjs';
 
-const port = 17994;
-await runChecks(port, async ({ check, request, spawnDaemon, exitResult }) => {
+await runChecks(async ({ check, request, spawnDaemon, exitResult, port }) => {
   async function assertHealthy() {
     const response = await request('/health');
     assert.equal(response.status, 200);
