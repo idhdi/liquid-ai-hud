@@ -167,7 +167,7 @@ HUD 里的读数是 lab 工具；`clean=1` 后只剩环境光。正式壁纸的�
 - **截图/录屏**：`clean=1` + `instant=1`，HUD `display:none`，不会残留半透明面板。
 - **live 模式**：`tools/live-check.mjs` 11/11 —— SSE 连上、thinking/streaming/done 跟随 daemon、done 2.5s 回 idle、daemon 不可达 4s 回落 idle。
 - **GPU 采集**：`server/tools/gpu-check.mjs` 12/12（单元）+ 13/13（`--real`，真机读到 `RTX 5050 · 44°C · 0/8151 MiB · 3.6W`）；`gpu-daemon-check.mjs` 8/8（GPU 采样优先于上报温度、`off` 回落到上报值）；`tools/gpu-hud-check.mjs` 7/7（HUD 行显示 `RTX 5050 · 44°C · 0% · 0/8151 MiB`，见 live-gpu.png（本地截图））。
-- **daemon 健壮性**（2026-12-15）：`startup-check` 6/6（端口占用、非法 `HUD_PORT` 和空白 `HUD_HOST` 均退出 2）、`api-check` 14/14（非对象 body 400、外部 Origin 403）、`hardening-check` 6/6（定长和分块 100 KiB body → 413、SSE 断开后 `sseClients` 归零、进程存活）。
+- **daemon 健壮性**（2026-12-15）：`startup-check` 6/6（端口占用、非法 `HUD_PORT` 和空白 `HUD_HOST` 均退出 2）、`api-check` 14/14（非对象 body 400、外部 Origin 403）、`hardening-check` 7/7（定长和分块 100 KiB body → 413、SSE 断开清理、慢客户端超限移除、进程存活）。
 
 ---
 

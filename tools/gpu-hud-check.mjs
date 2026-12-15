@@ -3,7 +3,7 @@
 //   node tools/gpu-hud-check.mjs
 import { spawn, spawnSync } from 'node:child_process';
 import { connectCDP } from './cdp.mjs';
-import { accessSync, constants, mkdtempSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { pickDaemonPort, readCheckPort } from '../server/tools/check-port.mjs';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -62,6 +62,7 @@ const kill = (child) => {
 let daemon = null;
 let chrome = null;
 let cdp = null;
+let profile = null;
 
 try {
   const port = await pickDaemonPort();
@@ -105,7 +106,7 @@ try {
   }
 
   // ---- chrome ----
-  const profile = mkdtempSync(join(tmpdir(), 'hud-gpu-check-'));
+  profile = mkdtempSync(join(realpathSync(tmpdir()), 'hud-gpu-check-'));
   chrome = spawn(browser, [
     '--headless=new',
     '--remote-debugging-port=' + requestedCdpPort,
@@ -164,9 +165,20 @@ try {
   console.error('\n检查异常: ' + err.message);
   process.exitCode = 1;
 } finally {
-  await cdp?.close();
-  kill(chrome);
-  kill(daemon);
+  try {
+    await cdp?.close();
+  } finally {
+    kill(chrome);
+    kill(daemon);
+    try {
+      // Only remove the directory created by mkdtempSync for this run.
+      if (profile && realpathSync(profile) === profile) {
+        rmSync(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
+      }
+    } catch (error) {
+      if (error.code !== 'ENOENT') console.warn('无法清理临时浏览器配置：' + error.message);
+    }
+  }
 }
 
 const failed = results.filter((r) => !r).length;
