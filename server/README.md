@@ -159,7 +159,7 @@ SSE。连接时先发 `event: init`，之后状态/停滞后立即发 `event: sn
 - 非对象 body（数组/字符串/数字/布尔/null）与非法字段 400，空 body 200，400 带 CORS
 - 外部 Origin 返回 403，无 Origin、null 和本机 HTTP 来源仍可访问。
 - 定长和分块的 100 KiB 请求体均返回 413 JSON；SSE 断开后 `sseClients` 归零；413 和 SSE 断开后进程存活
-- SSE 客户端暂停读取，通过最多 2500 次本地状态变更验证积压超限后连接被移除，`sseClients` 归零
+- 慢 SSE 客户端检查在测试子进程中将该连接的快照留在 Node 写队列中，避免回环 TCP 缓冲区大小影响结果。验证积压超过 256 KiB 后 daemon 以 `slow` 原因移除连接，`sseClients` 归零。可用 `HUD_CHECK_SSE_REPORTS` 和 `HUD_CHECK_SSE_WAIT_MS` 调整上报次数上限和上报结束后的等待时间，默认为 2500 次和 3000 毫秒。失败时会报告上报次数、最近的 `writableLength` 和 `sseClients`。
 
 ## 已知限制 / 下一轮
 

@@ -4,7 +4,15 @@ import { createConnection } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { runChecks } from './check-daemon.mjs';
 
-await runChecks(async ({ check, report, request, port }) => {
+function positiveSetting(name, fallback, max) {
+  const raw = process.env[name];
+  if (raw === undefined) return fallback;
+  const value = Number(raw);
+  assert.ok(/^[0-9]+$/.test(raw) && value > 0 && value <= max, name + ' 需要 1 到 ' + max + ' 的整数');
+  return value;
+}
+
+await runChecks(async ({ check, report, request, port, daemonOutput }) => {
   await check('100 KiB 请求体返回 413 JSON', async () => {
     const { response, data } = await report('{}' + ' '.repeat(100 * 1024 - 2));
     assert.equal(response.status, 413);
@@ -85,34 +93,51 @@ await runChecks(async ({ check, report, request, port }) => {
   });
 
   await check('SSE 写入积压超限后移除慢客户端', async () => {
+    const maxReports = positiveSetting('HUD_CHECK_SSE_REPORTS', 2500, Number.MAX_SAFE_INTEGER);
+    const waitMs = positiveSetting('HUD_CHECK_SSE_WAIT_MS', 3000, 2_147_483_647);
     assert.equal((await health()).sseClients, 0);
     const socket = createConnection({ host: '127.0.0.1', port });
     // The server may reset the socket when it drops the client.
     socket.on('error', () => {});
+    let reports = 0;
+    let sseClients;
+    async function wasDropped() {
+      ({ sseClients } = await health());
+      return sseClients === 0 && /sse drop, clients=0 \(slow\)/.test(daemonOutput());
+    }
     try {
       const ready = AbortSignal.timeout(3000);
       await once(socket, 'connect', { signal: ready });
       const firstChunk = once(socket, 'data', { signal: ready });
-      socket.write('GET /events HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n');
+      socket.write('GET /events HTTP/1.1\r\nHost: 127.0.0.1\r\nX-HUD-Check-Slow-SSE: 1\r\n\r\n');
       const [data] = await firstChunk;
       socket.pause();
       assert.match(data.toString(), /^HTTP\/1\.1 200 /);
-      assert.equal((await health(ready)).sseClients, 1);
+      ({ sseClients } = await health(ready));
+      assert.equal(sseClients, 1);
 
-      for (let i = 0; i < 2500; i++) {
+      for (let i = 0; i < maxReports; i++) {
         const state = i % 2 === 0 ? 'streaming' : 'thinking';
         const { response } = await report(JSON.stringify({ state }));
+        reports++;
         assert.equal(response.status, 200);
-        if ((i + 1) % 100 === 0 && (await health()).sseClients === 0) return;
+        if (reports % 100 === 0 && await wasDropped()) return;
       }
-      const deadline = Date.now() + 3000;
-      while (Date.now() < deadline) {
-        if ((await health()).sseClients === 0) return;
+      const deadline = performance.now() + waitMs;
+      while (performance.now() < deadline) {
+        if (await wasDropped()) return;
         await delay(50);
       }
-      assert.fail('慢连接仍计入 sseClients');
+      assert.fail('未观察到 daemon 因积压移除慢连接');
+    } catch (error) {
+      const sample = daemonOutput().split('\n').findLast(line => line.startsWith('slow-sse sample '));
+      throw new Error(
+        error.message + '\nreports=' + reports + '/' + maxReports
+        + ', sseClients=' + (sseClients ?? '未采样') + ', ' + (sample ?? 'writableLength=未采样'),
+        { cause: error },
+      );
     } finally {
       socket.destroy();
     }
   });
-});
+}, { preload: new URL('./slow-sse-preload.mjs', import.meta.url).href });
