@@ -1,90 +1,281 @@
-# Liquid AI Cockpit (液态智能驾驶舱)
+# Liquid AI HUD · Phase 1 State Lab
 
-> 基于 [LiquidGlass-UI](https://github.com/idhdi/LiquidGlass-UI) 物理光学引擎打造的 AI 交互与监控驾驶舱插件，以 **Antigravity Auxiliary Pane** 侧栏形式运行。
+本页介绍独立 lab 和 daemon（默认端口 17861）。Antigravity 插件使用独立的 sidecar（默认端口 4173），安装与使用见[插件说明](PLUGIN.md)。
 
-## 🌟 核心特性
+这是 `liquid-ai-hud` 的第一阶段样机：**环境光背景的视觉与物理状态机**。默认纯前端模拟，可选接本地 daemon（`?live=1`）。
 
-- 💧 **水滴粘滞思考态 (Gooey Thinking Pulse)**：SVG 高斯模糊 + 颜色矩阵阈值化，模拟液体表面张力的拉丝断裂与融合回弹。
-- 🌈 **动态菲涅尔边缘光 (Fresnel Rim Light)**：根据鼠标位置实时计算光束焦点，倒角边缘聚光反射。
-- 🧊 **3D 玻璃物理厚度视差 (3D Depth & Parallax)**：透视倾斜配合三层空间深度位移，呈现 5mm 水晶玻璃厚重感。
-- 🌊 **水下波光焦散层 (Caustics Drift Layer)**：多层渐变漂移，流光溢彩。
-- 🔍 **代码微观折射透镜 (Optical Lens Inspector)**：置换贴图驱动的局部放大与 RGB 棱镜色散。
-- 💧 **水珠重力流淌 (Trickle & Wet Trail)**：凝结水珠受重力滑落，留下渐隐湿痕。
-- 🧩 **Aux Pane 窄宽度适配 / 减少动画偏好**：560px 以下自动切换为紧凑布局，`prefers-reduced-motion` 下停用持续动画。
+它不是监控面板。目标是让余光扫一眼就能读出：
 
-> 说明：当前界面中的 AI 状态、吞吐、Subagent 等数据为**前端模拟演示**，尚未接入真实模型 / Agent 流。插件骨架、侧栏能力与光学材质已就绪，可按需接入 Antigravity SDK 或自有后端。
+- **状态色 + 流速**：AI 现在在待机 / 思考 / 流式输出 / 收束
+- **波纹**：token 吞吐的快慢
+- **暗部微暖**：持续热负载（不是瞬时占用）
+- **冻结**：流式中断（stalled），水面停住、去饱和
 
-## 📁 目录结构
+背景里没有数字、表格、prompt、模型名。控制台只属于 lab，正式壁纸里不存在。
 
-```text
+四个状态（本地截图）
+
+---
+
+## 跑起来
+
+### npm 命令
+
+daemon 支持 **Node.js 18 及以上**。工具与检查脚本统一要求 **Node.js 22 及以上**。CDP 脚本使用全局 WebSocket，hardening-check 使用 fetch 流式上传和 duplex: half。无需安装第三方 npm 依赖。
+
+在项目根目录运行 `npm run daemon`，另开终端运行 `npm run smoke`。冒烟测试会改变服务状态，默认连接 http://127.0.0.1:17861，可用 BASE 指定测试实例。
+
+| npm run 后的命令 | 用途与前提 |
+| --- | --- |
+| startup-check | 自启临时 daemon，验证端口占用、非法 HUD_PORT 和空白 HUD_HOST 的退出码 2 |
+| api-check | 自启临时 daemon，验证 /api/report 的 body 校验（非对象 400） |
+| hardening-check | 自启临时 daemon，验证 413、SSE 断开清理与异常后存活 |
+| gpu-check | GPU 模拟测试，无需显卡 |
+| gpu-check:real | 额外调用本机 nvidia-smi |
+| gpu-daemon-check | 自启临时 daemon，验证 GPU 自动采集与关闭模式，需 nvidia-smi |
+| live-check | 验证在线与离线状态，需先启动 daemon |
+| gpu-hud-check | 自启 daemon 和 Chromium 浏览器，从 GPU 快照读取型号，可用 HUD_CHROME_PATH 指定浏览器 |
+| shot -- URL out.png | 截取 lab 画面 |
+| probe -- URL | 采样演示状态 |
+| spike-check -- URL out.png | 运行 spike 页面探针 |
+
+startup-check、api-check、hardening-check 和 gpu-hud-check 默认自动选临时 daemon 端口，可用 `HUD_CHECK_PORT` 覆盖。gpu-hud-check 的浏览器调试端口也默认自动分配，可用 `HUD_CHECK_CDP_PORT` 覆盖。两个变量均可设为 `0` 来自动选择。
+
+live-check、shot、probe 和 spike-check 需要浏览器在本机 9222 端口提供 CDP。URL 含有 & 时请用引号包住整个 URL。
+
+> PowerShell 里若 `npm` 被 ExecutionPolicy 拦住（`npm.ps1 cannot be loaded`），改用 `npm.cmd run ...`，或 `Set-ExecutionPolicy -Scope Process Bypass` 后重试。
+
+直接双击 `lab/index.html`（Chrome / Edge 111+）。纯静态，无构建、无依赖。
+
+| 操作 | 作用 |
+| --- | --- |
+| `1` – `4` | idle / thinking / streaming / done |
+| `S` | 冻结 / 解冻（streaming 的 stalled 修饰符） |
+| `Space` | 自动演示，约 22s 循环 |
+| `H` | 收起 / 唤出控制台 |
+| `F` | 全屏 |
+
+自动演示的时间轴：idle → thinking → streaming（6→44 tokens/s）→ stalled → done → idle。热态在 stalled 段抬高温度，用来观察暖色层。
+
+### 接真数据（可选）
+
+先启动 daemon（见 [server/README.md](server/README.md)），再打开：
+
+```
+lab/index.html?live=1&daemon=http://127.0.0.1:17861
+```
+
+- HUD 显示 `live` / `connecting` / `daemon offline`
+- 状态、tps、温度、排队、热层全部来自 `/api/snapshot` + SSE；stalled 由 daemon 判定，本地不再猜
+- 有 NVIDIA 独显时 daemon 自己用 nvidia-smi 采温度，HUD 多一行 `RTX 5050 · 44°C · 0% · 0/8151 MiB`；热层优先用这个温度
+- 1–4 按钮和键盘在 live 模式下会 `POST /api/report`，等于远程点 daemon
+- daemon 断开 4s 后回落到 idle（不会停在最后一帧），恢复后自动接回
+- `?demo=1` 仍是视觉回归模式；live 时不启动 demo
+
+GPU 采集默认 `HUD_GPU=auto`（有独显就采，没有就静默关掉）；推理跑在云端或只想用 780M 时设 `HUD_GPU=off`，温度回落到上报值。
+
+### URL 参数
+
+```
+lab/index.html?state=streaming&tps=48&temp=86&queue=4&clean=1&instant=1
+```
+
+| 参数 | 说明 |
+| --- | --- |
+| `state=idle\|thinking\|streaming\|done` | 初始状态 |
+| `tps=0..120` | 模拟 token 吞吐 |
+| `temp=30..95` | GPU 温度 |
+| `queue=0..12` | 排队深度 |
+| `heat=0..1` | 直接设定热层（截图用；否则由 temp/queue 缓慢逼近） |
+| `stall=1` | 立即进入 stalled |
+| `demo=1` | 自动演示 |
+| `clean=1` | 隐藏 HUD 和光标，用于录屏 |
+| `hud=0` | 只隐藏 HUD，之后可按 `H` 唤出 |
+| `instant=1` | 关闭 CSS 过渡/动画，用于截图和低动态检查 |
+| `live=1` | 接本地 daemon（SSE）驱动 |
+| `daemon=http://127.0.0.1:17861` | daemon 地址（配合 `live=1`） |
+
+---
+
+## 模型
+
+### 离散状态层
+
+| 状态 | 正式产品的触发条件（预定） | 视觉 |
+| --- | --- | --- |
+| `idle` | 10s 无活动 | 冷青、慢、低亮、几乎无波纹 |
+| `thinking` | 请求已发、首 token 未到 | 蓝紫、略快、黏度高、稀疏波纹 |
+| `streaming` | token 持续到达 | 亮青、快、波纹跟随吞吐 |
+| `done` | 生成结束 | 绿色收束 + 一次大涟漪；lab 里保持，正式版 2–3s 后回 idle |
+| `stalled` | **修饰符**：streaming 且 5s 无 token | 水面冻结、去饱和、变暗；不新增状态 |
+
+### 连续负载层
+
+| 输入 | 处理 | 输出 |
+| --- | --- | --- |
+| tokens/s | EMA 1.2s，每 8 token 一个涟漪，封顶 5/s，池 8 个 | 波纹频率 |
+| GPU 温度 + 排队 | EMA 9s（daemon 侧 30s），只加暗部暖色 | 热层不透明度 |
+| 状态 | 控制 motion 目标速度和响应时间 | 流速、黏度 |
+
+温度优先取 daemon 的 nvidia-smi 采样（2.5s 一次）；没有新鲜值（没独显 / `HUD_GPU=off` / 采样过期）才用应用上报的 `temp`。
+
+### 当前状态参数
+
+| 状态 | `--glow` | water 透明度 | motion | viscosity | 基础波纹 |
+| --- | --- | --- | --- | --- | --- |
+| idle | `oklch(0.68 0.10 216)` | 0.64 | 0.42 | 0.88 | 0.03/s |
+| thinking | `oklch(0.68 0.18 272)` | 0.74 | 1.05 | 0.96 | 0.12/s |
+| streaming | `oklch(0.80 0.18 196)` | 0.84 | 2.60 | 0.22 | `tps / 8`，封顶 5/s |
+| done | `oklch(0.76 0.17 162)` | 0.72 | 0.72 | 0.60 | 0 |
+
+`viscosity` 不直接画出来。它控制速度向目标逼近的时间常数（0.35s + 2.0s × viscosity），以及波纹的扩散时长。所以 thinking 是“慢慢被拉动”，streaming 是“立刻响应”。
+
+---
+
+## 几个刻意的决定
+
+**离散 / 连续分层。**
+状态只改流速、黏度、基底色；温度和吞吐只调制暖层和波纹。这样状态切换不会带着热度和波纹一起跳。
+
+**热色不做色相插值。**
+冷水 `220` 直接插到暖橙 `65` 会经过绿色。热层是独立的暖色 overlay，用透明度交叉淡入；状态色本身都在冷色区间，`background-color` 直接过渡是安全的。
+
+**波纹不逐 token 触发。**
+先 EMA 吞吐，再按块触发，封顶 5/s、池 8 个。否则 100 tokens/s 会变成频闪。
+
+**运动用 JS 状态机，不用 CSS 关键帧。**
+改 `animation-duration` 会让相位跳变。现在速度按黏度缓动、stalled 平滑冻结，都是状态机里算的。
+
+**背景不放数据。**
+HUD 里的读数是 lab 工具；`clean=1` 后只剩环境光。正式壁纸的细节放浏览器 HUD / PiP。
+
+**性能默认保守。**
+动画只改 transform / opacity；渐变和 mask 是静态的；blob 不再逐个 `filter: blur()`。全屏 blend 层数控制在个位数。
+
+---
+
+## 已做的验证
+
+- **状态色**：四个状态在 1920×1080 实拍下可区分（见上方对照图）。
+- **自动演示**：CDP 真实时间轮询确认时间轴可达 idle → thinking → streaming → stalled → done → idle，并循环。
+- **停滞后恢复**：从 stalled 点 streaming 会解冻；手动 stall 不会被自动恢复，自动 stall 在 tps 回升时恢复。
+- **波纹池**：最多 8 个，动画结束即移除；页面长时间运行没有累积 DOM。
+- **性能**：本机 AMD Radeon 780M（ANGLE / D3D11）无头 Chrome，1080p 和 4K 的 rAF 都约 165fps（无头模式不受 vsync 限制，只代表有富余）；软件渲染（`--disable-gpu`）1080p 约 20–23fps。真实浏览器里以 HUD 的 fps 读数为准。
+- **reduced motion**：运动目标降到 15%，不生成波纹；状态仍靠颜色可读。
+- **截图/录屏**：`clean=1` + `instant=1`，HUD `display:none`，不会残留半透明面板。
+- **live 模式**：`tools/live-check.mjs` 11/11 —— SSE 连上、thinking/streaming/done 跟随 daemon、done 2.5s 回 idle、daemon 不可达 4s 回落 idle。
+- **GPU 采集**：`server/tools/gpu-check.mjs` 12/12（单元）+ 13/13（`--real`，真机读到 `RTX 5050 · 44°C · 0/8151 MiB · 3.6W`）；`gpu-daemon-check.mjs` 8/8（GPU 采样优先于上报温度、`off` 回落到上报值）；`tools/gpu-hud-check.mjs` 7/7（HUD 行显示 `RTX 5050 · 44°C · 0% · 0/8151 MiB`，见 live-gpu.png（本地截图））。
+- **daemon 健壮性**（2026-12-15）：`startup-check` 6/6（端口占用、非法 `HUD_PORT` 和空白 `HUD_HOST` 均退出 2）、`api-check` 14/14（非对象 body 400、外部 Origin 403）、`hardening-check` 6/6（定长和分块 100 KiB body → 413、SSE 断开后 `sseClients` 归零、进程存活）。
+
+---
+
+## WE fetch spike（2026-11-21）
+
+Wallpaper Engine 2.8.42 的 Web 壁纸实测可行：CEF 是 Chromium 146，`fetch` 与 `EventSource` 都能访问 `127.0.0.1`，`oklch` / `color-mix` / `backdrop-filter` 全部支持，壁纸按 2560×1600 物理像素、dpr 1 渲染。
+
+细节和复现见 [spike/README.md](spike/README.md)，实拍见 desktop-wallpaper.png（本地截图）。
+
+---
+
+## Daemon（核心版 + GPU 采集，2026-11-21）
+
+`server/daemon.mjs` 跑在 `127.0.0.1:17861`：上报 API、快照、SSE、状态机（token → streaming、5s → stalled、done 2.5s → idle、thinking 10s → idle），以及 nvidia-smi GPU 采集（`HUD_GPU=auto|nvidia|off`）。`server/tools/fake.mjs` 端到端 13/13，`gpu-check` 12/12（单元）/ 13/13（`--real`）+ `gpu-daemon-check` 8/8 + `gpu-hud-check` 7/7 全过。
+
+lab 已接（`?live=1`），SDK 还没做。协议、环境变量和验证见 [server/README.md](server/README.md)。
+
+---
+
+## Phase 1 验收方法
+
+建议按这个顺序看，别只看静止图：
+
+1. **1m / 3m 识别**：隐藏 HUD，随机切四态，每次瞥 2 秒，问“现在是什么状态”。20 次；目标 1m ≥90%，3m ≥75%。
+2. **旁光干扰**：屏幕旁边放一段文本，读 60 秒；自评“被背景抢走注意力”1–5 分，目标 ≤2。
+3. **夜间**：关灯、屏幕亮度 30%，看是否有刺眼亮斑；重点看 streaming 的高光区。
+4. **色盲**：用 deuteranopia / protanopia 模拟看一遍；状态不能只靠色相，流速、亮度、波纹要能补位。
+5. **reduced motion**：系统开启“减少动态效果”，确认没有波纹、运动很慢，但颜色仍然变化。
+6. **性能**：HUD 打开看 fps；1080p 和 4K 各看 60 秒；同时开 Chrome 任务管理器看 CPU/GPU。
+7. **长跑**：自动演示循环 10 分钟，确认内存不涨、波纹节点不累积。
+
+通过标准不是“好看”，是：**不抢注意力，但需要时能一眼读出状态。**
+
+---
+
+## 已知限制
+
+- `viscosity` 目前是运动惯性 + 波纹时长，不是真正的 gooey 粘连。若最终视觉需要水滴合并/拉丝，phase 2 再加 SVG `feGaussianBlur` + `feColorMatrix`。
+- 热态触发用的是温度和排队，**不是 VRAM 占用率**。本地模型吃满显存是常态，用占用率会导致壁纸长期琥珀色。GPU 利用率（`utilPct`）只显示在 HUD，不进热层。
+- GPU 采集只走 `nvidia-smi`：AMD 780M 和云端推理不参与温度，靠 `queue` 兜底；`power.draw` 在某些卡上返回 `N/A`，解析成 `null`。
+- 波纹是模拟的：按 tps 估算，不是真实 token 事件。接 daemon 后应改成按实际 chunk 事件。
+- `done` 在 lab 里保持，方便观察；正式版应 2–3s 后自动回落 idle。
+- 焦散线在低亮度显示器上可能像细线框；不需要时把 `.scene` 的 `--caustic-opacity` 设为 `0` 即可，或直接删掉 `<svg class="caustics">`。
+- 宿主已实测：WE 2.8.42 的 Web 壁纸是 Chromium 146，`oklch()` / `color-mix()` 可用（见 [spike/README.md](spike/README.md)）。换成其他宿主（Lively 等）时仍需重测。
+- daemon、lab live（`?live=1`）、GPU 采集（nvidia-smi）已通；SDK 未做；4K 只在无头 Chrome 里验证过。
+- 无头模式的 fps 不受 vsync 限制，不能当成“真实 4K 60fps”的承诺。
+
+---
+
+## 下一步
+
+1. **你看一遍四态**：1m / 3m，给“太亮 / 太暗 / 太抢 / 认不出”的具体反馈，定第一眼签名方向。
+2. **WE fetch spike** ✅ 2026-11-21 通过：WE Web 壁纸可访问 `127.0.0.1`，fetch / SSE 正常，详情见 [spike/README.md](spike/README.md)。
+3. **daemon + SSE** ⏳ 核心、lab live、GPU 采集已通（`fake.mjs` 13/13、`live-check.mjs` 11/11、`gpu-check` 12/12（单元）/ 13/13（`--real`）+ `gpu-daemon-check` 8/8 + `gpu-hud-check` 7/7）；剩：Python/Node SDK。
+4. **Python / Node SDK**：两行接入，失败开放，100ms 合并。
+
+---
+
+## 文件
+
+```
 liquid-ai-hud/
-├── plugin.json                 # Antigravity 插件清单（$schema / logo / 元信息）
-├── assets/
-│   └── logo.svg                # 插件图标
-├── sidecars/
-│   └── liquid_hud/
-│       ├── sidecar.json        # 注册 Aux Pane 侧栏视图
-│       ├── server.mjs          # 本地静态服务（Node.js，127.0.0.1）
-│       └── web/
-│           └── index.html      # 驾驶舱主界面（单文件、零外部依赖）
-├── README.md
-└── LICENSE
+  README.md
+  package.json          # npm 命令入口（daemon / smoke / 各类检查）
+  lab/
+    index.html          # 场景 + lab HUD
+    lab.css             # 状态令牌、水层、热层、焦散、HUD
+    lab.js              # 状态机 / 负载模拟 / 运动引擎 / 自动演示
+    shots/
+      states-2x2.png    # 四态对照
+      final-*.png       # 单态实拍
+      live-streaming.png # live 模式（daemon 驱动）
+      live-offline.png   # daemon 断开回落
+      live-gpu.png       # live + GPU 采集（HUD 显示温度/占用）
+  tools/
+    cdp.mjs             # 共享 CDP 客户端（connect / evaluate / waitFor / screenshot）
+    shot.mjs            # CDP 真实时间截图（支持 4K）
+    probe.mjs           # CDP 轮询自动演示时间轴
+    contact_sheet.py    # 拼四态对照图（Pillow）
+    live-check.mjs      # live 模式端到端检查（11/11）
+    gpu-hud-check.mjs   # GPU 行在 HUD 里的显示检查（7/7）
+  spike/
+    README.md           # WE fetch spike 结论与复现
+    daemon.mjs          # CORS + /state + SSE + /report 回传
+    wallpaper/          # WE Web 探针工程
+    tools/check.mjs     # CDP 加载任意 URL（含 file://）抓 __probe
+    reports.jsonl       # 两次回传原始记录
+    shots/              # file-probe / desktop-wallpaper 实拍
+  server/
+    daemon.mjs          # 本地状态 / 快照 / SSE 服务（核心版）
+    gpu.mjs             # nvidia-smi 采集器（auto / nvidia / off）
+    tools/fake.mjs      # 端到端驱动与断言（13/13）
+    tools/startup-check.mjs    # 启动与配置错误（退出码 2）
+    tools/api-check.mjs        # body 校验（非对象 400）
+    tools/hardening-check.mjs  # 413、SSE 清理、异常存活
+    tools/gpu-check.mjs # 解析 / 新鲜度 / 失败关闭，--real 走真机（13/13）
+    tools/gpu-daemon-check.mjs # daemon 集成：auto 优先、off 回落（8/8）
+    README.md           # API、状态机、GPU 环境变量说明
 ```
 
-## 🚀 安装
-
-插件遵循 Antigravity 官方插件结构：`plugin.json` + `sidecars/<id>/`（参考 [Plugins](https://antigravity.google/docs/plugins/) 与 [Sidecars](https://antigravity.google/docs/sidecars/) 文档）。
-
-### 方式一：本地目录安装（推荐）
-
-1. 将本仓库放到插件目录：
-
-   ```text
-   全局：~/.gemini/config/plugins/liquid-ai-hud/
-   或工作区：<project>/.agents/plugins/liquid-ai-hud/
-   ```
-
-2. 在 Antigravity 中打开 `/plugin`，在 Installed 里启用 **Liquid AI Cockpit**；或直接编辑 `~/.gemini/config/config.json` 启用 `sidecars["liquid-ai-hud/liquid_hud"]`。
-3. 在 Auxiliary Pane 的 `+` 菜单选择 **Liquid AI HUD**。
-
-### 方式二：开发预览（不装插件）
-
-```bash
-cd sidecars/liquid_hud
-node server.mjs
-# 打开 http://127.0.0.1:4173
-```
-
-指定端口（Antigravity 运行时会自动注入 `PORT`）：
+QA 工具需要 Chrome 远程调试：
 
 ```powershell
-$env:PORT=4200; node server.mjs
+# 终端 A：起一个无头 Chrome（GPU）
+chrome --headless=new --use-angle=d3d11 --remote-debugging-port=9222 ^
+  --user-data-dir=.\liquid-ai-hud\.chrome-qa about:blank
+
+# 终端 B：截图 / 轮询
+node .\liquid-ai-hud\tools\shot.mjs "file:///D:/dsh-buliding/liquid-ai-hud/lab/index.html?state=streaming&tps=48&clean=1" out.png 5000 1920 1080
+node .\liquid-ai-hud\tools\probe.mjs "file:///D:/dsh-buliding/liquid-ai-hud/lab/index.html?demo=1&instant=1" 24000 500
 ```
 
-```bash
-PORT=4200 node server.mjs
-```
-
-## 🔒 服务端行为
-
-`server.mjs` 只监听 `127.0.0.1`，并做了以下约束：
-
-- 使用 `new URL(req.url)` 取 pathname，查询串不会再导致 404；
-- `path.resolve` + 前缀校验，`/../server.mjs` 等路径穿越请求返回 `403`；
-- 仅允许 `GET/HEAD`，其余返回 `405`；
-- 完整 MIME 映射（html/js/css/svg/png/woff2…）、`Content-Length`、`no-store`、`nosniff`；
-- 支持 `PORT` 环境变量与优雅退出，便于 Antigravity 重启 sidecar。
-
-## 🧪 本地验证
-
-```bash
-node --check sidecars/liquid_hud/server.mjs
-PORT=4201 node sidecars/liquid_hud/server.mjs &
-curl -I http://127.0.0.1:4201/                 # 200
-curl -I "http://127.0.0.1:4201/?cache=1"       # 200（查询串不再 404）
-curl -I --path-as-is http://127.0.0.1:4201/../server.mjs   # 403
-```
-
-## 📄 License
-
-MIT
+当前目录是独立样机，之后整体搬进正式 `liquid-ai-hud` 仓库（`lab/` 保留为视觉回归页）。
