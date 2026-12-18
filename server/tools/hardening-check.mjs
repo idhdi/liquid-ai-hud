@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { createConnection } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { runChecks } from './check-daemon.mjs';
 
-await runChecks(async ({ check, report, request }) => {
+await runChecks(async ({ check, report, request, port }) => {
   await check('100 KiB 请求体返回 413 JSON', async () => {
     const { response, data } = await report('{}' + ' '.repeat(100 * 1024 - 2));
     assert.equal(response.status, 413);
@@ -80,5 +82,37 @@ await runChecks(async ({ check, report, request }) => {
   await check('SSE 断开后普通 report 返回 200', async () => {
     const { response } = await report('{"state":"thinking"}');
     assert.equal(response.status, 200);
+  });
+
+  await check('SSE 写入积压超限后移除慢客户端', async () => {
+    assert.equal((await health()).sseClients, 0);
+    const socket = createConnection({ host: '127.0.0.1', port });
+    // The server may reset the socket when it drops the client.
+    socket.on('error', () => {});
+    try {
+      const ready = AbortSignal.timeout(3000);
+      await once(socket, 'connect', { signal: ready });
+      const firstChunk = once(socket, 'data', { signal: ready });
+      socket.write('GET /events HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n');
+      const [data] = await firstChunk;
+      socket.pause();
+      assert.match(data.toString(), /^HTTP\/1\.1 200 /);
+      assert.equal((await health(ready)).sseClients, 1);
+
+      for (let i = 0; i < 2500; i++) {
+        const state = i % 2 === 0 ? 'streaming' : 'thinking';
+        const { response } = await report(JSON.stringify({ state }));
+        assert.equal(response.status, 200);
+        if ((i + 1) % 100 === 0 && (await health()).sseClients === 0) return;
+      }
+      const deadline = Date.now() + 3000;
+      while (Date.now() < deadline) {
+        if ((await health()).sseClients === 0) return;
+        await delay(50);
+      }
+      assert.fail('慢连接仍计入 sseClients');
+    } finally {
+      socket.destroy();
+    }
   });
 });
