@@ -50,6 +50,8 @@ node server/tools/gpu-daemon-check.mjs      # 8/8，起临时 daemon 验证接�
 
 所有请求（含 `OPTIONS` 预检和 `/health`）先检查来源。允许无 `Origin` 的本机工具、字面值 `Origin: null`，以及 `http://127.0.0.1` 或 `http://localhost`（可带端口）。其他来源返回 403，且不附加 CORS 允许头。
 
+本地 HTTPS 来源（如 `https://localhost:8443`）和 IPv6 回环来源（如 `http://[::1]:3000`）目前均返回 403。用本地开发服务器打开 lab 时，请使用白名单中的 HTTP 来源。
+
 本地 Wallpaper Engine 2.8.42 探针记录到 `Origin: null`，因此保留此兼容路径。浏览器的沙箱 iframe 也可能使用 `null` 来源。Origin 校验不提供身份认证，仅用于非敏感 HUD 状态。[MDN Origin 说明](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Origin)
 
 ### POST /api/report
@@ -151,12 +153,13 @@ SSE。连接时先发 `event: init`，之后状态/停滞后立即发 `event: sn
 
 `gpu-hud-check.mjs`（lab 侧）7/7：HUD 显示 `RTX 5050 · 44°C · 0% · 0/8151 MiB`，温度取 GPU 采样，live 下滑块只读。
 
-`startup-check.mjs` 6/6、`api-check.mjs` 14/14、`hardening-check.mjs` 6/6（均自启临时 daemon）：
+`startup-check.mjs` 6/6、`api-check.mjs` 14/14、`hardening-check.mjs` 7/7（均自启临时 daemon）：
 
 - 端口占用、非法 `HUD_PORT` 和空白 `HUD_HOST` 均退出 2，端口占用提示无 Node 内部栈
 - 非对象 body（数组/字符串/数字/布尔/null）与非法字段 400，空 body 200，400 带 CORS
 - 外部 Origin 返回 403，无 Origin、null 和本机 HTTP 来源仍可访问。
 - 定长和分块的 100 KiB 请求体均返回 413 JSON；SSE 断开后 `sseClients` 归零；413 和 SSE 断开后进程存活
+- SSE 客户端暂停读取，通过最多 2500 次本地状态变更验证积压超限后连接被移除，`sseClients` 归零
 
 ## 已知限制 / 下一轮
 
