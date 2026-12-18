@@ -56,6 +56,8 @@ node server/tools/gpu-daemon-check.mjs      # 8/8，起临时 daemon 验证接�
 
 ### POST /api/report
 
+Node.js 应用可以用 [Node SDK](../sdk/README.md) 上报状态与 token，SDK 会合并 token 增量并静默处理 daemon 不可用的情况。
+
 应用在每次状态变化、每个 token chunk、每次采样时调；字段都可选。
 
 ```json
