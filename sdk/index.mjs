@@ -1,182 +1,111 @@
 import { randomUUID } from 'node:crypto';
-import { setTimeout as delay } from 'node:timers/promises';
 
-const STATES = new Set(['idle', 'thinking', 'streaming', 'done']);
+const ACTIVE_STATES = new Set(['thinking', 'streaming']);
 const TOKEN_INTERVAL_MS = 100;
-const MAX_REPORT_TOKENS = 1_000_000;
+const RENEW_INTERVAL_MS = 3000;
+const MAX_TOKEN_INCREMENT = 1_000_000;
 
-function createSender({ baseUrl = 'http://127.0.0.1:17861', timeoutMs = 1000 } = {}) {
-  return async function send(report) {
-    try {
-      const response = await fetch(new URL('/api/report', baseUrl), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(report),
-        signal: AbortSignal.timeout(timeoutMs),
-        redirect: 'error',
-      });
-      await response.body?.cancel();
-      return response.ok;
-    } catch {
-      // Telemetry must never interrupt work in the host app.
-      return false;
-    }
-  };
-}
-
-export function createHudClient(options) {
-  const send = createSender(options);
-  let pendingTokens = 0;
-  let timer;
-  let tokenJob;
-  let tail = Promise.resolve();
-  let closing;
-
-  function enqueue(report) {
-    tail = tail.then(async () => { await send(report); });
-    return tail;
-  }
-
-  function flushTokens() {
-    clearTimeout(timer);
-    timer = undefined;
-    const total = pendingTokens;
-    pendingTokens = 0;
-    for (let remaining = total; remaining > 0; remaining -= MAX_REPORT_TOKENS) {
-      enqueue({ tokens: Math.min(remaining, MAX_REPORT_TOKENS) });
-    }
-    return tail;
-  }
-
-  function scheduleTokens() {
-    if (closing || timer || tokenJob || pendingTokens === 0) return;
-    timer = setTimeout(() => {
-      tokenJob = flushTokens();
-      void tokenJob.then(() => {
-        tokenJob = undefined;
-        scheduleTokens();
-      });
-    }, TOKEN_INTERVAL_MS);
-    timer.unref();
-  }
-
-  function state(value) {
-    if (closing || !STATES.has(value)) return closing ?? tail;
-    flushTokens();
-    return enqueue({ state: value });
-  }
-
-  return {
-    state,
-    tokens(count = 1) {
-      if (closing || !Number.isInteger(count) || count <= 0 || count > MAX_REPORT_TOKENS) return;
-      pendingTokens += count;
-      scheduleTokens();
-    },
-    done() {
-      return state('done');
-    },
-    queue(size) {
-      if (closing || !Number.isFinite(size) || size < 0 || size > 64) return closing ?? tail;
-      return enqueue({ queue: size });
-    },
-    close() {
-      closing ??= flushTokens();
-      return closing;
-    },
-  };
-}
-
-// One client represents one producer instance. A completed or released run
-// gets a new runId on the next activity, even if the producer is reused.
-export function createHudRunClient({ producerId = randomUUID(), ...options } = {}) {
-  const send = createSender(options);
+export function createHudClient({
+  baseUrl = 'http://127.0.0.1:17861',
+  timeoutMs = 1000,
+  producerId = randomUUID(),
+} = {}) {
   let run;
   let queue = 0;
-  let tail = Promise.resolve();
+  let pending;
+  let inFlight;
   let closing;
   let tokenTimer;
   let renewalTimer;
-  let pending = 0;
-  let tokenDirty = false;
+
+  async function dispatch() {
+    if (inFlight || !pending) return;
+    const job = pending;
+    pending = undefined;
+    const controller = new AbortController();
+    inFlight = { job, controller };
+    let timeout;
+    try {
+      timeout = setTimeout(() => controller.abort(), timeoutMs);
+      const response = await fetch(new URL('/api/report', baseUrl), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...job.snapshot, sentAt: Date.now() }),
+        signal: controller.signal,
+        redirect: 'error',
+      });
+      await response.body?.cancel();
+    } catch {
+      // Best-effort reporting must not interrupt the host or retry stale work.
+    } finally {
+      clearTimeout(timeout);
+      inFlight = undefined;
+      job.resolve();
+      void dispatch();
+    }
+  }
+
+  function drained() {
+    return pending?.completion ?? inFlight?.job.completion ?? Promise.resolve();
+  }
 
   function publish(final = false) {
-    const snapshot = { producerId, ...run, seq: ++run.seq, queue };
-    tokenDirty = false;
-    pending++;
-    tail = tail.then(async () => {
-      const report = { ...snapshot, sentAt: Date.now() };
-      if (!await send(report) && final) {
-        await delay(150);
-        await send(report);
-      }
-    }).finally(() => {
-      pending--;
-      scheduleTokens();
-    });
-    return tail;
-  }
-
-  function start(state) {
-    run = { runId: randomUUID(), seq: 0, state, tokensTotal: 0 };
-    renewalTimer = setInterval(() => {
-      if (run && pending === 0) publish();
-    }, 3000);
-    renewalTimer.unref();
-  }
-
-  function clearTokenTimer() {
     clearTimeout(tokenTimer);
     tokenTimer = undefined;
-  }
-
-  function scheduleTokens() {
-    if (!run || !tokenDirty || tokenTimer || pending) return;
-    tokenTimer = setTimeout(() => {
-      tokenTimer = undefined;
-      if (run && tokenDirty) publish();
-    }, TOKEN_INTERVAL_MS);
-    tokenTimer.unref();
+    if (!pending) {
+      let resolve;
+      const completion = new Promise(done => { resolve = done; });
+      pending = { completion, resolve };
+    }
+    pending.snapshot = { producerId, ...run, seq: ++run.seq, queue };
+    pending.final = final;
+    const completion = pending.completion;
+    if (final && inFlight && !inFlight.job.final) inFlight.controller.abort();
+    void dispatch();
+    return completion;
   }
 
   function finish(state) {
-    if (!run) return tail;
-    clearTokenTimer();
+    if (!run) return drained();
     clearInterval(renewalTimer);
     run.state = state;
-    const result = publish(true);
+    const completion = publish(true);
     run = undefined;
-    return result;
+    return completion;
   }
 
   function state(value) {
-    if (closing || !STATES.has(value)) return closing ?? tail;
-    if (value === 'idle' || value === 'done') return finish(value);
-    if (!run) start(value);
-    else if (run.state === value) return tail;
-    else run.state = value;
-    clearTokenTimer();
+    if (closing) return closing;
+    if (value === 'done' || value === 'idle') return finish(value);
+    if (!ACTIVE_STATES.has(value)) return drained();
+    if (!run) {
+      run = { runId: randomUUID(), state: value, tokensTotal: 0, seq: 0 };
+      renewalTimer = setInterval(() => { if (run) publish(); }, RENEW_INTERVAL_MS);
+      renewalTimer.unref();
+    } else if (value === run.state) {
+      return drained();
+    } else {
+      run.state = value;
+    }
     return publish();
   }
 
   return {
     state,
     tokens(count = 1) {
-      if (closing || !Number.isInteger(count) || count <= 0 || count > MAX_REPORT_TOKENS) return;
-      if (!run) start('streaming');
+      if (closing || !run || !Number.isInteger(count) || count <= 0 || count > MAX_TOKEN_INCREMENT) return;
       run.tokensTotal = Math.min(Number.MAX_SAFE_INTEGER, run.tokensTotal + count);
-      tokenDirty = true;
-      scheduleTokens();
+      if (tokenTimer) return;
+      tokenTimer = setTimeout(() => publish(), TOKEN_INTERVAL_MS);
+      tokenTimer.unref();
+    },
+    queue(size) {
+      if (closing || !Number.isFinite(size) || size < 0 || size > 64) return closing ?? drained();
+      queue = size;
+      return run ? publish() : drained();
     },
     done() {
       return state('done');
-    },
-    queue(size) {
-      if (closing || !Number.isFinite(size) || size < 0 || size > 64) return closing ?? tail;
-      queue = size;
-      if (!run) return tail;
-      clearTokenTimer();
-      return publish();
     },
     close() {
       closing ??= finish('idle');
@@ -184,3 +113,5 @@ export function createHudRunClient({ producerId = randomUUID(), ...options } = {
     },
   };
 }
+
+export const createHudRunClient = createHudClient;

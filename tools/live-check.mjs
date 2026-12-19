@@ -44,7 +44,7 @@ try {
   check('daemon thinking → 页面 thinking', (await waitFor("document.querySelector('#scene').dataset.state === 'thinking'", 3000)) === true);
 
   for (let i = 0; i < 6; i += 1) {
-    await post({ tokens: 16 });
+    await post(i === 0 ? { state: 'streaming', tokens: 16 } : { tokens: 16 });
     await sleep(350);
   }
   check(

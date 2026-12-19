@@ -42,22 +42,40 @@ test('SDK renews an active run, sends cumulative totals, and stops renewing at d
   assert.equal(reports.at(-1).state, 'idle');
 });
 
-test('a final snapshot is retried once with the same sequence and total', async t => {
+test('a terminal snapshot replaces queued updates and cancels the in-flight report', async t => {
   const reports = [];
   const original = globalThis.fetch;
+  let active = 0;
+  let maxActive = 0;
+  let cancelled = false;
   globalThis.fetch = async (url, options) => {
     const report = JSON.parse(options.body);
     reports.push(report);
-    if (report.state === 'done') throw new Error('response lost');
-    return new Response(null, { status: 204 });
+    active++;
+    maxActive = Math.max(active, maxActive);
+    try {
+      if (report.state === 'thinking') {
+        await new Promise((resolve, reject) => options.signal.addEventListener('abort', () => {
+          cancelled = true;
+          reject(options.signal.reason);
+        }, { once: true }));
+      }
+      return new Response(null, { status: 204 });
+    } finally {
+      active--;
+    }
   };
   t.after(() => { globalThis.fetch = original; });
-  const hud = createHudRunClient();
-  await hud.state('streaming');
+  const hud = createHudRunClient({ timeoutMs: 30_000 });
+  const first = hud.state('thinking');
+  const superseded = hud.state('streaming');
   hud.tokens(6);
-  await hud.done();
+  const done = hud.done();
+  assert.equal(superseded, done);
+  assert.equal(cancelled, true);
+  await Promise.all([first, done]);
   await hud.close();
-  assert.equal(reports.length, 3);
-  assert.equal(reports[1].tokensTotal, 6);
-  assert.deepEqual(reports[1], reports[2]);
+  assert.equal(maxActive, 1);
+  assert.deepEqual(reports.map(r => [r.state, r.tokensTotal]), [['thinking', 0], ['done', 6]]);
+  assert.ok(reports[1].seq > reports[0].seq);
 });

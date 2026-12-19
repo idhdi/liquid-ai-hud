@@ -60,7 +60,7 @@ Node.js 应用可以用 [Node SDK](../sdk/README.md) 上报状态与 token，SDK
 
 支持运行租约的上报方使用同一 API 发送完整快照，字段为 `producerId`、`runId`、递增的 `seq`、毫秒时间戳 `sentAt`、显式 `state`、本轮累计 `tokensTotal`，可附带 `queue`。同一 producer 下的 run ID 应唯一。续租发送下一份快照，重复和乱序快照不重复计数，也不会延长租约。过期快照会被忽略。
 
-租约为 12 秒，`done` 保留 2.5 秒显示，`idle` 立即释放。多路运行优先显示 `streaming`、`thinking`、`done`，活跃运行的队列长度相加。结束记录和去重信息在内存中保留 2 分钟；daemon 重启后，活跃运行会随下一份快照恢复，已结束运行的历史不持久化。快照和健康检查都包含 `activeRuns`。不带运行标识的旧上报继续按增量和原有超时规则处理。
+租约为 12 秒，`done` 保留 2.5 秒显示，`idle` 立即释放。多路运行优先显示 `streaming`、`thinking`、`done`，活跃运行的队列长度相加。结束记录和去重信息在内存中保留 2 分钟；daemon 重启后，活跃运行会随下一份快照恢复，已结束运行的历史不持久化。快照和健康检查都包含 `activeRuns`。不带运行标识的旧上报仍接受增量 token，状态转换需要显式传入 `state`。
 
 应用在每次状态变化、每个 token chunk、每次采样时调；字段都可选。
 
@@ -71,7 +71,7 @@ Node.js 应用可以用 [Node SDK](../sdk/README.md) 上报状态与 token，SDK
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `state` | `idle\|thinking\|streaming\|done` | 显式状态，立即生效 |
-| `tokens` | number | 自上次上报以来的 token 增量；> 0 表示正在生成 |
+| `tokens` | number | 自上次上报以来的 token 增量。进入流式时需另行上报 `state: "streaming"` |
 | `temp` | number | GPU 温度（可选，0–150） |
 | `queue` | number | 排队深度（0–64） |
 | `source` | string | 调试用，写进日志 |
@@ -125,7 +125,7 @@ SSE。连接时先发 `event: init`，之后状态/停滞后立即发 `event: sn
 
 | 规则 | 行为 |
 | --- | --- |
-| 收到 `tokens > 0` | 进入 `streaming`；若之前 stalled 则解冻 |
+| 收到 `tokens > 0` | 更新计数。若已处于 streaming 且 stalled，则恢复流式显示 |
 | `streaming` 且 5s 无 token | `stalled = true`（状态仍是 streaming） |
 | stalled 后恢复 token | `stalled = false` |
 | `done` | 保持 2.5s，然后回 `idle` |
@@ -138,7 +138,7 @@ SSE。连接时先发 `event: init`，之后状态/停滞后立即发 `event: sn
 
 `fake.mjs` 13/13：
 
-- thinking → token 自动 streaming，tps 32
+- 显式上报 thinking → streaming，token 更新 TPS
 - 停 token 5s → stalled（HTTP 与 SSE 两侧都确认）
 - 恢复 token → 解冻
 - done 2.5s → idle
@@ -171,6 +171,6 @@ SSE。连接时先发 `event: init`，之后状态/停滞后立即发 `event: sn
 
 - **只采 NVIDIA**：nvidia-smi 不覆盖 AMD 780M；推理在云端或换卡时设 `HUD_GPU=off`，靠 `queue` 兜底。`power.draw` 可能返回 `N/A`，解析成 `null`。
 - **lab 已接**：`lab/index.html?live=1&daemon=http://127.0.0.1:17861` 用 `/events` + `/api/snapshot` 驱动（`tools/live-check.mjs` 11/11）。壁纸正式包装还没做。
-- **Python SDK 待实现**。Node SDK 支持增量与运行租约。
+- **Python SDK 待实现**。Node SDK 默认发送运行租约快照。
 - 单实例设计：一台机器一个 daemon；多客户端上报会合并，未做优先级。
 - 无鉴权：默认监听回环。本机进程可直接读写，浏览器请求受上述 Origin 规则约束。

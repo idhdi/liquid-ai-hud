@@ -52,6 +52,7 @@ test('apply wires DSH events through the SDK and cleans up on unload', async (t)
   assert.equal(fake.effectFactories, 1);
 
   fake.emit('agent/status', { agent: AGENT, status: 'running' });
+  await waitFor(() => stub.reports.some(report => report.state === 'thinking'));
   fake.emit('agent/assistant-stream', {
     agent: AGENT,
     frame: { type: 'chunk', attemptId: 'a1', revision: 0, index: 0, time: 0, chunk: { type: 'reasoning-delta', index: 0, text: 'plan' } },
@@ -60,19 +61,19 @@ test('apply wires DSH events through the SDK and cleans up on unload', async (t)
     agent: AGENT,
     frame: { type: 'chunk', attemptId: 'a1', revision: 0, index: 1, time: 0, chunk: { type: 'text-delta', index: 0, text: 'hello world' } },
   });
+  await waitFor(() => stub.reports.some(report => report.state === 'streaming'));
   fake.emit('agent/assistant-stream', {
     agent: AGENT,
     frame: { type: 'end', attemptId: 'a1', revision: 0, index: 2, outcome: { kind: 'committed', eventType: 'assistant/message', seq: 1 } },
   });
   fake.emit('agent/status', { agent: AGENT, status: 'idle' });
 
-  await waitFor(() => stub.reports.length >= 3);
-  assert.deepEqual(stub.reports.map(({ state, tokensTotal }) => ({ state, tokensTotal })), [
-    { state: 'thinking', tokensTotal: 0 },
-    { state: 'streaming', tokensTotal: 2 },
-    { state: 'done', tokensTotal: 2 },
-  ]);
-  assert.deepEqual(stub.reports.map(({ seq }) => seq), [1, 2, 3]);
+  await waitFor(() => stub.reports.at(-1)?.state === 'done');
+  assert.equal(stub.reports[0].state, 'thinking');
+  assert.equal(stub.reports[0].tokensTotal, 0);
+  assert.equal(stub.reports.at(-1).tokensTotal, 2);
+  assert.ok(stub.reports.slice(1, -1).every(report => report.state === 'streaming'));
+  assert.ok(stub.reports.every(({ seq }, i) => i === 0 || seq > stub.reports[i - 1].seq));
   assert.ok(stub.reports.every(({ producerId, runId, sentAt }) =>
     producerId === stub.reports[0].producerId && runId === stub.reports[0].runId && Number.isSafeInteger(sentAt)));
 

@@ -75,8 +75,7 @@ await runChecks(async ({ check, request, port }) => {
           type: 'chunk', attemptId: 'a1', revision: 0, index: 0, time: Date.now(),
           chunk: { type: 'reasoning-delta', index: 0, text: 'plan' },
         }));
-        await delay(150);
-        const beforeText = await (await request('/api/snapshot')).json();
+        const beforeText = await waitForSnapshot(request, snapshot => snapshot.state === 'thinking');
         assert.equal(beforeText.tokensTotal, 0);
         assert.equal(beforeText.state, 'thinking');
 
@@ -84,7 +83,7 @@ await runChecks(async ({ check, request, port }) => {
           type: 'chunk', attemptId: 'a1', revision: 0, index: 1, time: Date.now(),
           chunk: { type: 'text-delta', index: 0, text: 'hello world' },
         }));
-        await delay(180);
+        await waitForSnapshot(request, snapshot => snapshot.state === 'streaming' && snapshot.tokensTotal === 2);
         fake.emit('agent/assistant-stream', streamEvent(agent, {
           type: 'end', attemptId: 'a1', revision: 0, index: 2,
           outcome: { kind: 'committed', eventType: 'assistant/message', seq: 1 },

@@ -180,10 +180,7 @@ function applyReport(body) {
     st.tokensTotal += n;
     tokenWindow.push({ t: now, n });
     st.lastTokenAt = now;
-    st.lastActivity = now;
-    if (st.state !== 'streaming') {
-      changed = setState('streaming', 'tokens') || changed;
-    } else if (st.stalled) {
+    if (st.state === 'streaming' && st.stalled) {
       st.stalled = false;
       log('stalled cleared by tokens');
       changed = true;
@@ -191,7 +188,7 @@ function applyReport(body) {
   }
   if (typeof body.temp === 'number') st.temp = Math.round(clamp(body.temp, 0, 150) * 10) / 10;
   if (typeof body.queue === 'number') st.queue = Math.round(clamp(body.queue, 0, 64));
-  if (body.state !== undefined || (typeof body.tokens === 'number' && body.tokens > 0)) {
+  if (body.state !== undefined) {
     st.lastActivity = now;
   }
 

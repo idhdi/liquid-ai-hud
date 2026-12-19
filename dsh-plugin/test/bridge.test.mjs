@@ -62,8 +62,8 @@ test('maps one run to thinking, streaming tokens and done', async () => {
 
   assert.deepEqual(calls, [
     ['state', 'thinking'],
-    ['tokens', 2],
     ['state', 'streaming'],
+    ['tokens', 2],
     ['tokens', 2],
     ['state', 'thinking'],
     ['done'],
@@ -83,8 +83,8 @@ test('estimates wide characters as one token and carries remainders', () => {
 
   assert.deepEqual(calls, [
     ['state', 'thinking'],
-    ['tokens', 1],
     ['state', 'streaming'],
+    ['tokens', 1],
     ['tokens', 1],
     ['tokens', 1],
   ]);
@@ -110,8 +110,8 @@ test('aggregates several agents and emits one done pulse after the last one stop
 
   assert.deepEqual(calls, [
     ['state', 'thinking'],
-    ['tokens', 2],
     ['state', 'streaming'],
+    ['tokens', 2],
     ['tokens', 1],
     ['done'],
   ]);
@@ -191,8 +191,8 @@ test('close clears an active HUD state, cancels pending settle and ignores later
 
   assert.deepEqual(calls, [
     ['state', 'thinking'],
-    ['tokens', 1],
     ['state', 'streaming'],
+    ['tokens', 1],
     ['state', 'idle'],
     ['close'],
   ]);

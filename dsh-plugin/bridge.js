@@ -165,6 +165,7 @@ export function createBridge({
     if (frame.type === 'chunk') {
       const record = ensure(id);
       let changed = markBusy(record);
+      let count = 0;
       const chunk = frame.chunk;
       if (chunk && typeof chunk === 'object') {
         const text = chunk.type === 'text-delta'
@@ -173,7 +174,7 @@ export function createBridge({
             ? chunk.argumentsDelta
             : null;
         if (typeof text === 'string' && text.length > 0) {
-          sendTokens(consume(record, text));
+          count = consume(record, text);
           if (!record.streaming) {
             record.streaming = true;
             changed = true;
@@ -183,6 +184,7 @@ export function createBridge({
         // tokens, so reasoning shows as thinking rather than fast streaming.
       }
       if (changed) refresh();
+      sendTokens(count);
       return;
     }
 

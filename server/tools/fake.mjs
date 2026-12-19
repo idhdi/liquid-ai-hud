@@ -88,11 +88,11 @@ check('thinking 上报生效', initial.state === 'thinking');
 
 // 6 × 16 tokens，按 daemon 的 3 秒窗口统计约 32 tokens/s。
 for (let i = 0; i < 6; i += 1) {
-  await report({ tokens: 16 });
+  await report(i === 0 ? { state: 'streaming', tokens: 16 } : { tokens: 16 });
   if (i < 5) await sleep(100);
 }
 let s = await waitForSnapshot(x => x.state === 'streaming' && x.tps > 20, 2000);
-check('token 自动进入 streaming', s.state === 'streaming', s.state);
+check('显式上报进入 streaming', s.state === 'streaming', s.state);
 check('tps 落在合理区间', s.tps > 20 && s.tps < 70, s.tps);
 
 // 停 token，等过 5s 的 stalled 阈值

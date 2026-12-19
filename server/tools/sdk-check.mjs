@@ -36,6 +36,7 @@ await runChecks(async ({ check, port, request }) => {
 
       const report = (async () => {
         await hud.state('thinking');
+        await hud.state('streaming');
         hud.tokens(2);
         hud.tokens(3);
         await hud.done();

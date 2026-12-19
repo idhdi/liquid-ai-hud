@@ -6,12 +6,16 @@ await runChecks(async ({ check, report, request }) => {
     const { response } = await report('{}');
     assert.equal(response.status, 200);
   });
-  await check('thinking 返回 200 并更新 snapshot', async () => {
+  await check('thinking 更新 snapshot，单独上报 token 只更新计数', async () => {
     const { response } = await report('{"state":"thinking"}');
     assert.equal(response.status, 200);
     const snapshot = await request('/api/snapshot');
     assert.equal(snapshot.status, 200);
     assert.equal((await snapshot.json()).state, 'thinking');
+    const increment = await report('{"tokens":3}');
+    assert.equal(increment.response.status, 200);
+    assert.equal(increment.data.snapshot.state, 'thinking');
+    assert.equal(increment.data.snapshot.tokensTotal, 3);
   });
 
   let invalidResponse;

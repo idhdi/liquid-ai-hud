@@ -1,28 +1,26 @@
 # Node SDK
 
-安装此仓库的 Git 版本或本地检出后，即可在 Node.js 18+ 的 ESM 应用中使用。SDK 零依赖，默认连接 `http://127.0.0.1:17861`。
+安装此仓库的 Git 版本或本地检出后，可在 Node.js 18+ 的 ESM 应用中使用。SDK 零依赖，默认连接 http://127.0.0.1:17861。
 
 ```js
 import { createHudClient } from 'liquid-ai-hud';
 const hud = createHudClient(); await hud.state('thinking');
 ```
 
-后续可调用 `hud.tokens(5)` 上报增量，或用 `hud.queue(2)` 上报排队数。调用 `await hud.done()` 会先发送待上报的 token，再上报 `done`。应用退出前可调用 `await hud.close()`，它会提交余量并等待已排队的请求结束。
+进入流式阶段时显式调用 `await hud.state('streaming')`，然后用 `hud.tokens(5)` 增加本轮 token 数。可用 `hud.queue(2)` 上报排队数。
 
 | 方法 | 行为 |
 | --- | --- |
-| `state(value)` | 接受 `idle`、`thinking`、`streaming`、`done`，在前序 token 报告之后发送 |
-| `tokens(count = 1)` | 每约 100 毫秒合并正整数增量，每次调用最多 1,000,000 个。请求未完成时继续累积，避免为 token 窗口堆积请求 |
-| `done()` | 先发送待上报 token，再发送 `done`。客户端仍可继续使用 |
-| `queue(size)` | 上报 0 到 64 的队列长度 |
-| `close()` | 发送剩余 token 并等待已排队请求。可重复调用，关闭后的上报会被忽略 |
+| `state(value)` | `thinking` 或 `streaming` 开启或更新运行，`idle` 或 `done` 结束运行 |
+| `tokens(count = 1)` | 对活跃运行增加计数，每约 100 毫秒合并一次。计数不改变状态，未开启运行时忽略 |
+| `queue(size)` | 设置 0 到 64 的队列长度，下次快照会携带该值 |
+| `done()` | 尝试发送带最终累计值的 `done` 快照并停止续租，之后仍可开启新运行 |
+| `close()` | 释放活跃运行并发送最终累计值，关闭后忽略新上报，可重复调用 |
 
-`createHudClient({ baseUrl, timeoutMs })` 可覆盖地址和单次请求超时，默认超时为 1000 毫秒。所有上报只使用 `POST /api/report`。daemon 未启动、请求超时或返回失败时，上报会静默丢弃。方法返回的 Promise 表示尝试结束，适用于遥测。调用 `tokens()` 后若应用即将退出，请等待 `done()` 或 `close()`。
+`createHudClient({ baseUrl, timeoutMs, producerId })` 可覆盖地址、单次请求超时和生产者 ID。默认超时为 1000 毫秒，默认每个客户端实例生成独立的 producer ID。活跃运行每 3 秒续租。
 
-在仓库根目录运行 `npm run sdk-check`，执行单元测试和独立 daemon 的 SSE 集成检查。
+发送端只保留一条在途请求和一份待发的最新快照。后续更新覆盖待发快照。结束快照可取消在途的普通上报，超时和网络失败静默丢弃。Promise 表示发送尝试结束或该更新被替换，快速变化的中间状态可能被合并。如果下一轮开始前需要让上一轮完成发送尝试，请先等待 `done()`。
 
-## 按运行上报
+所有上报只走 `POST /api/report`。新 SDK 默认发送租约快照，`createHudRunClient()` 是同一入口。升级时先更新 daemon。旧客户端仍可发送增量 `tokens`，进入 streaming 须显式报告状态。
 
-连接支持运行租约的 daemon 时，可以使用 `createHudRunClient()`。方法与 `createHudClient()` 相同，每个客户端实例有自己的 producer ID，下一次运行会分配新的 run ID。请用 `state('streaming')` 显式标记从 thinking 开始的运行进入流式阶段。`tokens()` 上报本轮累计值，活跃期间每 3 秒续租。daemon 重启后，下一份快照可以恢复本轮的状态和累计值。
-
-`done()` 发送最后一份累计快照并停止续租，`close()` 会释放仍处于活跃状态的运行。最后一份快照失败时，用原序号静默再尝试一次。已有 `createHudClient()` 继续使用增量协议。
+在仓库根目录运行 `npm run sdk-check` 和 `npm run lease-check` 复验。

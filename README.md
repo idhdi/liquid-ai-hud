@@ -182,7 +182,7 @@ Wallpaper Engine 2.8.42 的 Web 壁纸实测可行：CEF 是 Chromium 146，`fet
 
 ## Daemon（核心版 + GPU 采集，2026-11-21）
 
-`server/daemon.mjs` 跑在 `127.0.0.1:17861`：上报 API、快照、SSE、状态机（token → streaming、5s → stalled、done 2.5s → idle、thinking 10s → idle），以及 nvidia-smi GPU 采集（`HUD_GPU=auto|nvidia|off`）。`server/tools/fake.mjs` 端到端 13/13，`gpu-check` 12/12（单元）/ 13/13（`--real`）+ `gpu-daemon-check` 8/8 + `gpu-hud-check` 7/7 全过。
+`server/daemon.mjs` 跑在 `127.0.0.1:17861`：上报 API、快照、SSE、状态机（显式进入 streaming、5s 无 token → stalled、done 2.5s → idle、thinking 10s → idle），以及 nvidia-smi GPU 采集（`HUD_GPU=auto|nvidia|off`）。`server/tools/fake.mjs` 端到端 13/13，`gpu-check` 12/12（单元）/ 13/13（`--real`）+ `gpu-daemon-check` 8/8 + `gpu-hud-check` 7/7 全过。
 
 lab 已接（`?live=1`），SDK 还没做。协议、环境变量和验证见 [server/README.md](server/README.md)。
 
