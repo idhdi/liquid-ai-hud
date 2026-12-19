@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Liquid AI HUD 状态桥接",
+    "description": "把 DeepSeek Harness 的思考、流式输出与完成状态上报到本机 Liquid AI HUD daemon。"
+  }
+}
