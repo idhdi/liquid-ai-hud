@@ -1,0 +1,31 @@
+{
+  "name": "liquid-ai-hud-dsh",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Reports DeepSeek Harness agent activity to the Liquid AI HUD daemon.",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "bridge.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "README.md",
+    "icon.svg"
+  ],
+  "engines": {
+    "dsh": "^0.3.0-rc.1"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "scripts": {
+    "test": "node --test test"
+  }
+}

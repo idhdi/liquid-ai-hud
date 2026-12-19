@@ -1,0 +1,6 @@
+- insert:
+    - id: liquid-ai-hud-bridge
+      name: liquid-ai-hud-dsh
+      config:
+        baseUrl: http://127.0.0.1:17861
+        timeoutMs: 1000

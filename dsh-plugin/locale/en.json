@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Liquid AI HUD bridge",
+    "description": "Reports DeepSeek Harness agent activity (thinking, streaming tokens, done) to a local Liquid AI HUD daemon."
+  }
+}
