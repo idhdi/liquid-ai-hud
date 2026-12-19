@@ -24,3 +24,7 @@ const hud = createHudClient(); await hud.state('thinking');
 所有上报只走 `POST /api/report`。新 SDK 默认发送租约快照，`createHudRunClient()` 是同一入口。升级时先更新 daemon。旧客户端仍可发送增量 `tokens`，进入 streaming 须显式报告状态。
 
 在仓库根目录运行 `npm run sdk-check` 和 `npm run lease-check` 复验。
+
+## 独立打包
+
+在仓库根目录运行 `npm pack ./sdk`，生成独立 SDK tarball。在消费项目中用 `npm install <tarball 路径>` 安装，然后从 `@idhdi/liquid-ai-hud-sdk` 导入客户端。协议常量和校验可从 `@idhdi/liquid-ai-hud-sdk/protocol` 导入。包内只包含 SDK 和协议，与 daemon、DSH 运行环境无依赖关系。目前使用本地打包流程，包仍标记为 private。

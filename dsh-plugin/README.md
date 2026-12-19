@@ -51,6 +51,7 @@ node dsh-plugin/tools/live-check.mjs
 ```
 
 - `dsh-plugin/test/bridge.test.mjs`：用合成帧和假 HUD 客户端检查状态映射、token 估计、多 agent 聚合、异常与卸载清理。
+- `dsh-plugin/test/fixtures/agent-events.json`：保存已支持的 DSH 事件形状和几种不兼容变形。升级 DSH 后用新契约复核 fixture。运行时忽略无法解码的事件，每个事件主题最多告警一次，告警不包含事件正文。
 - `dsh-plugin/test/apply.test.mjs`：用假 Cordis context + 本地 stub HTTP 服务，验证事件注册、SDK 上报顺序和 cleanup。
 - `dsh-plugin/tools/live-check.mjs`：自启临时真实 daemon（随机回环端口），用假 context 注入合成事件，从真实 SSE `/events` 验证 `thinking → streaming → done`、`tokensTotal` 和卸载清理。
 

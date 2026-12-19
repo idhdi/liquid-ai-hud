@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { HUD_STATE, REPORT_PATH, isHudState, isQueue, isRunSnapshot, isTerminalState, isTokenIncrement } from './protocol.mjs';
 
-const ACTIVE_STATES = new Set(['thinking', 'streaming']);
 const TOKEN_INTERVAL_MS = 100;
 const RENEW_INTERVAL_MS = 3000;
-const MAX_TOKEN_INCREMENT = 1_000_000;
 
 export function createHudClient({
   baseUrl = 'http://127.0.0.1:17861',
@@ -26,11 +25,13 @@ export function createHudClient({
     inFlight = { job, controller };
     let timeout;
     try {
+      const report = { ...job.snapshot, sentAt: Date.now() };
+      if (!isRunSnapshot(report)) return;
       timeout = setTimeout(() => controller.abort(), timeoutMs);
-      const response = await fetch(new URL('/api/report', baseUrl), {
+      const response = await fetch(new URL(REPORT_PATH, baseUrl), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...job.snapshot, sentAt: Date.now() }),
+        body: JSON.stringify(report),
         signal: controller.signal,
         redirect: 'error',
       });
@@ -76,8 +77,8 @@ export function createHudClient({
 
   function state(value) {
     if (closing) return closing;
-    if (value === 'done' || value === 'idle') return finish(value);
-    if (!ACTIVE_STATES.has(value)) return drained();
+    if (!isHudState(value)) return drained();
+    if (isTerminalState(value)) return finish(value);
     if (!run) {
       run = { runId: randomUUID(), state: value, tokensTotal: 0, seq: 0 };
       renewalTimer = setInterval(() => { if (run) publish(); }, RENEW_INTERVAL_MS);
@@ -93,22 +94,22 @@ export function createHudClient({
   return {
     state,
     tokens(count = 1) {
-      if (closing || !run || !Number.isInteger(count) || count <= 0 || count > MAX_TOKEN_INCREMENT) return;
+      if (closing || !run || !Number.isInteger(count) || count === 0 || !isTokenIncrement(count)) return;
       run.tokensTotal = Math.min(Number.MAX_SAFE_INTEGER, run.tokensTotal + count);
       if (tokenTimer) return;
       tokenTimer = setTimeout(() => publish(), TOKEN_INTERVAL_MS);
       tokenTimer.unref();
     },
     queue(size) {
-      if (closing || !Number.isFinite(size) || size < 0 || size > 64) return closing ?? drained();
+      if (closing || !isQueue(size)) return closing ?? drained();
       queue = size;
       return run ? publish() : drained();
     },
     done() {
-      return state('done');
+      return state(HUD_STATE.DONE);
     },
     close() {
-      closing ??= finish('idle');
+      closing ??= finish(HUD_STATE.IDLE);
       return closing;
     },
   };

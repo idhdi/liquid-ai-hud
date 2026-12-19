@@ -1,10 +1,13 @@
+import { HUD_STATE, isTerminalState } from '../sdk/protocol.mjs';
+
 export const RUN_LEASE_MS = 12_000;
 const DONE_DISPLAY_MS = 2_500;
 const HISTORY_MS = 120_000;
 const MAX_TRACKED_RUNS = 1024;
 const CLOCK_SKEW_MS = 2000;
-const ID = /^[A-Za-z0-9._:-]{1,128}$/;
-const PRIORITY = new Map([['idle', 0], ['done', 1], ['thinking', 2], ['streaming', 3]]);
+const PRIORITY = new Map([
+  [HUD_STATE.IDLE, 0], [HUD_STATE.DONE, 1], [HUD_STATE.THINKING, 2], [HUD_STATE.STREAMING, 3],
+]);
 export const runStatePriority = state => PRIORITY.get(state);
 
 export function createRunLeases() {
@@ -18,12 +21,6 @@ export function createRunLeases() {
 
   function report(body, now) {
     const { producerId, runId, seq, sentAt, state, tokensTotal, queue = 0 } = body;
-    if (typeof producerId !== 'string' || !ID.test(producerId) || typeof runId !== 'string' || !ID.test(runId)
-        || !Number.isSafeInteger(seq) || seq < 1 || !Number.isSafeInteger(sentAt)
-        || !PRIORITY.has(state) || !Number.isSafeInteger(tokensTotal) || tokensTotal < 0
-        || !Number.isFinite(queue) || queue < 0 || queue > 64) {
-      return { ok: false, error: 'invalid run snapshot' };
-    }
     if (sentAt > now + CLOCK_SKEW_MS) return { ok: false, error: 'run snapshot timestamp is in the future' };
     if (sentAt + RUN_LEASE_MS <= now) return { ok: true, accepted: false };
 
@@ -34,10 +31,10 @@ export function createRunLeases() {
     if (previous && tokensTotal < previous.tokensTotal) return { ok: false, error: 'run token total decreased' };
     if (!previous && runs.size >= MAX_TRACKED_RUNS) return { ok: false, error: 'too many tracked runs', status: 429 };
 
-    const terminal = state === 'done' || state === 'idle';
+    const terminal = isTerminalState(state);
     const expired = !previous || previous.visibleUntil <= now;
     const visibleUntil = terminal
-      ? now + (state === 'done' ? DONE_DISPLAY_MS : 0)
+      ? now + (state === HUD_STATE.DONE ? DONE_DISPLAY_MS : 0)
       : Math.min(now, sentAt) + RUN_LEASE_MS;
     const enteredAt = expired || state !== previous.state ? now : previous.enteredAt;
     const delta = tokensTotal - (previous?.tokensTotal ?? 0);

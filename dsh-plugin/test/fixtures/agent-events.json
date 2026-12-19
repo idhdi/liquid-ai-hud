@@ -1,0 +1,56 @@
+{
+  "supported": [
+    {
+      "name": "agent/status",
+      "payload": { "agent": { "id": "fixture-agent" }, "status": "running" },
+      "expected": { "id": "fixture-agent", "kind": "running" }
+    },
+    {
+      "name": "agent/assistant-stream",
+      "payload": { "agent": { "id": "fixture-agent" }, "frame": { "type": "start", "attemptId": "a1", "revision": 0 } },
+      "expected": { "id": "fixture-agent", "kind": "start" }
+    },
+    {
+      "name": "agent/assistant-stream",
+      "payload": { "agent": { "id": "fixture-agent" }, "frame": { "type": "chunk", "attemptId": "a1", "revision": 0, "index": 0, "chunk": { "type": "reasoning-delta", "text": "synthetic plan" } } },
+      "expected": { "id": "fixture-agent", "kind": "chunk", "text": "" }
+    },
+    {
+      "name": "agent/assistant-stream",
+      "payload": { "agent": { "id": "fixture-agent" }, "frame": { "type": "chunk", "attemptId": "a1", "revision": 0, "index": 1, "chunk": { "type": "text-delta", "text": "test" } } },
+      "expected": { "id": "fixture-agent", "kind": "chunk", "text": "test" }
+    },
+    {
+      "name": "agent/assistant-stream",
+      "payload": { "agent": { "id": "fixture-agent" }, "frame": { "type": "chunk", "attemptId": "a1", "revision": 0, "index": 2, "chunk": { "type": "tool-call-delta", "id": "call-1", "argumentsDelta": "{}" } } },
+      "expected": { "id": "fixture-agent", "kind": "chunk", "text": "{}" }
+    },
+    {
+      "name": "agent/assistant-stream",
+      "payload": { "agent": { "id": "fixture-agent" }, "frame": { "type": "end", "attemptId": "a1", "outcome": { "kind": "committed", "eventType": "assistant/message" } } },
+      "expected": { "id": "fixture-agent", "kind": "end" }
+    },
+    {
+      "name": "agent/error",
+      "payload": { "agent": { "id": "fixture-agent" } },
+      "expected": { "id": "fixture-agent", "kind": "error" }
+    },
+    {
+      "name": "agent/status",
+      "payload": { "agent": { "id": "fixture-agent" }, "status": "idle" },
+      "expected": { "id": "fixture-agent", "kind": "idle" }
+    },
+    {
+      "name": "agent/disposed",
+      "payload": { "agent": { "id": "fixture-agent" } },
+      "expected": { "id": "fixture-agent", "kind": "disposed" }
+    }
+  ],
+  "drift": [
+    { "name": "agent/status", "payload": { "agent": { "id": "fixture-agent" }, "status": "working" } },
+    { "name": "agent/assistant-stream", "payload": { "agent": { "id": "fixture-agent" }, "frame": { "type": "delta" } } },
+    { "name": "agent/assistant-stream", "payload": { "agent": { "id": "fixture-agent" }, "frame": { "type": "chunk", "chunk": { "type": "text-delta", "value": "ignored" } } } },
+    { "name": "agent/assistant-stream", "payload": { "agent": { "id": "fixture-agent" }, "frame": { "type": "chunk", "chunk": { "type": "tool-call-delta", "argumentsDelta": {} } } } },
+    { "name": "agent/assistant-stream", "payload": { "agent": { "id": "fixture-agent" }, "frame": { "type": "chunk", "chunk": { "type": "response-delta", "text": "ignored" } } } }
+  ]
+}

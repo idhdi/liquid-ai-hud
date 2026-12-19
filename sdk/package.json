@@ -1,0 +1,13 @@
+{
+  "name": "@idhdi/liquid-ai-hud-sdk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Zero-dependency Node SDK and report protocol for Liquid AI HUD",
+  "license": "MIT",
+  "engines": { "node": ">=18" },
+  "exports": {
+    ".": "./index.mjs",
+    "./protocol": "./protocol.mjs"
+  },
+  "files": ["index.mjs", "protocol.mjs", "LICENSE", "README.md"]
+}

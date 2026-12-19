@@ -3,17 +3,10 @@
 // This module deliberately has no DSH or HTTP imports so the mapping can be
 // exercised with synthetic AssistantStreamFrame payloads in a sandbox.
 
-const MAX_TOKENS_PER_CALL = 1_000_000;
+import { HUD_STATE, MAX_TOKEN_INCREMENT } from '../sdk/protocol.mjs';
+import { decodeDshEvent, DshContractError } from './events.js';
 const WIDE_CHAR = 0x2e80;
 const DEFAULT_END_SETTLE_MS = 300;
-const STATE_IDLE = 'idle';
-const STATE_THINKING = 'thinking';
-const STATE_STREAMING = 'streaming';
-
-function agentIdOf(agent) {
-  const id = agent?.id;
-  return typeof id === 'string' && id.length > 0 ? id : null;
-}
 
 // Text-based token estimate for the HUD ripple/TPS display (not billing).
 // Wide characters (CJK and similar) count as one token, everything else as
@@ -31,6 +24,7 @@ export function createBridge({
   hud,
   unitsPerToken = 4,
   endSettleMs = DEFAULT_END_SETTLE_MS,
+  onContractMismatch = (event, reason) => console.warn('[liquid-ai-hud] DSH event ignored (' + event + '): ' + reason),
 } = {}) {
   if (!hud || typeof hud.state !== 'function' || typeof hud.tokens !== 'function') {
     throw new TypeError('createBridge requires a HUD client with state() and tokens()');
@@ -41,7 +35,8 @@ export function createBridge({
   // Only agents currently running are kept. A record lives from the first
   // running/stream signal until status idle or disposal.
   const agents = new Map();
-  let hudState = STATE_IDLE;
+  const reportedContracts = new Set();
+  let hudState = HUD_STATE.IDLE;
   let finishPending = false;
   let closed = false;
   let settleTimer;
@@ -63,8 +58,8 @@ export function createBridge({
 
   function sendTokens(count) {
     if (closed || !Number.isInteger(count) || count <= 0) return;
-    for (let left = count; left > 0; left -= MAX_TOKENS_PER_CALL) {
-      call('tokens', Math.min(left, MAX_TOKENS_PER_CALL));
+    for (let left = count; left > 0; left -= MAX_TOKEN_INCREMENT) {
+      call('tokens', Math.min(left, MAX_TOKEN_INCREMENT));
     }
   }
 
@@ -80,18 +75,18 @@ export function createBridge({
 
   function refresh() {
     if (closed) return;
-    if (anyStreaming()) return sendState(STATE_STREAMING);
-    if (anyBusy()) return sendState(STATE_THINKING);
+    if (anyStreaming()) return sendState(HUD_STATE.STREAMING);
+    if (anyBusy()) return sendState(HUD_STATE.THINKING);
     if (finishPending) {
       finishPending = false;
       // The daemon holds `done` for its own pulse and then returns to idle.
       // Keep the bridge's logical state at idle so the next run reports cleanly.
-      hudState = STATE_IDLE;
+      hudState = HUD_STATE.IDLE;
       if (typeof hud.done === 'function') call('done');
-      else call('state', 'done');
+      else call('state', HUD_STATE.DONE);
       return;
     }
-    sendState(STATE_IDLE);
+    sendState(HUD_STATE.IDLE);
   }
 
   function scheduleSettle() {
@@ -129,15 +124,12 @@ export function createBridge({
     return count;
   }
 
-  function onStatus(payload) {
-    const id = agentIdOf(payload?.agent);
-    if (!id) return;
-    if (payload.status === 'running') {
+  function onStatus({ id, kind }) {
+    if (kind === 'running') {
       const record = ensure(id);
       if (markBusy(record)) refresh();
       return;
     }
-    if (payload.status !== 'idle') return;
     const record = agents.get(id);
     if (!record) return;
     agents.delete(id);
@@ -145,13 +137,8 @@ export function createBridge({
     refresh();
   }
 
-  function onStream(payload) {
-    const id = agentIdOf(payload?.agent);
-    if (!id) return;
-    const frame = payload.frame;
-    if (!frame || typeof frame !== 'object') return;
-
-    if (frame.type === 'start') {
+  function onStream({ id, kind, text }) {
+    if (kind === 'start') {
       const record = ensure(id);
       let changed = markBusy(record);
       if (record.streaming) {
@@ -162,33 +149,23 @@ export function createBridge({
       return;
     }
 
-    if (frame.type === 'chunk') {
+    if (kind === 'chunk') {
       const record = ensure(id);
       let changed = markBusy(record);
       let count = 0;
-      const chunk = frame.chunk;
-      if (chunk && typeof chunk === 'object') {
-        const text = chunk.type === 'text-delta'
-          ? chunk.text
-          : chunk.type === 'tool-call-delta'
-            ? chunk.argumentsDelta
-            : null;
-        if (typeof text === 'string' && text.length > 0) {
-          count = consume(record, text);
-          if (!record.streaming) {
-            record.streaming = true;
-            changed = true;
-          }
+      if (text.length > 0) {
+        count = consume(record, text);
+        if (!record.streaming) {
+          record.streaming = true;
+          changed = true;
         }
-        // reasoning-delta keeps the agent busy (thinking) but does not feed
-        // tokens, so reasoning shows as thinking rather than fast streaming.
       }
       if (changed) refresh();
       sendTokens(count);
       return;
     }
 
-    if (frame.type === 'end') {
+    if (kind === 'end') {
       const record = agents.get(id);
       if (!record || !record.streaming) return;
       record.streaming = false;
@@ -202,24 +179,34 @@ export function createBridge({
   function handle(name, payload) {
     if (closed) return;
     try {
-      if (name === 'agent/status') {
-        onStatus(payload);
-      } else if (name === 'agent/assistant-stream') {
-        onStream(payload);
-      } else if (name === 'agent/error') {
-        const id = agentIdOf(payload?.agent);
-        const record = id ? agents.get(id) : undefined;
-        if (record && record.streaming) {
+      let event;
+      try {
+        event = decodeDshEvent(name, payload);
+      } catch (error) {
+        if (!reportedContracts.has(name)) {
+          reportedContracts.add(name);
+          const reason = error instanceof DshContractError ? error.message : 'could not read event payload';
+          onContractMismatch(name, reason);
+        }
+        return;
+      }
+      if (!event) return;
+      if (event.kind === 'running' || event.kind === 'idle') {
+        onStatus(event);
+      } else if (event.kind === 'error') {
+        const record = agents.get(event.id);
+        if (record?.streaming) {
           record.streaming = false;
           scheduleSettle();
         }
-      } else if (name === 'agent/disposed') {
-        const id = agentIdOf(payload?.agent);
-        const record = id ? agents.get(id) : undefined;
+      } else if (event.kind === 'disposed') {
+        const record = agents.get(event.id);
         if (!record) return;
-        agents.delete(id);
+        agents.delete(event.id);
         if (record.busy) finishPending = true;
         refresh();
+      } else {
+        onStream(event);
       }
     } catch {
       // Malformed payloads and mapping bugs stay inside the plugin.
@@ -233,17 +220,17 @@ export function createBridge({
       clearTimeout(settleTimer);
       settleTimer = undefined;
     }
-    if (hudState === STATE_THINKING || hudState === STATE_STREAMING) {
+    if (hudState === HUD_STATE.THINKING || hudState === HUD_STATE.STREAMING) {
       // Unloading the plugin must not leave a phantom "thinking" HUD until the
       // daemon's own timeout expires.
       try {
-        const result = hud.state(STATE_IDLE);
+        const result = hud.state(HUD_STATE.IDLE);
         if (result && typeof result.catch === 'function') result.catch(() => {});
       } catch {
         // Ignore telemetry failures during teardown.
       }
     }
-    hudState = STATE_IDLE;
+    hudState = HUD_STATE.IDLE;
     agents.clear();
     finishPending = false;
     try {

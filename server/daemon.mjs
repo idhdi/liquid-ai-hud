@@ -8,6 +8,7 @@
 import { createServer } from 'node:http';
 import { createGpuSampler } from './gpu.mjs';
 import { createRunLeases, runStatePriority } from './run-leases.mjs';
+import { HUD_STATE, REPORT_PATH, validateReport } from '../sdk/protocol.mjs';
 
 function failConfig(msg) {
   console.error('[hud] 配置错误: ' + msg);
@@ -31,7 +32,6 @@ const TPS_WINDOW = 3_000;       // tps 统计窗口
 const HEAT_TAU = 30_000;        // 热层 EMA 时间常数
 const TICK = 250;
 
-const STATES = new Set(['idle', 'thinking', 'streaming', 'done']);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const log = (...args) => console.log(new Date().toISOString(), '[hud]', ...args);
 
@@ -45,7 +45,7 @@ let lastBroadcastAt = 0;
 let lastTickAt = Date.now();
 
 const st = {
-  state: 'idle',
+  state: HUD_STATE.IDLE,
   stalled: false,
   tokensTotal: 0,
   temp: null,
@@ -127,8 +127,8 @@ function setState(next, reason) {
     st.enteredAt = Date.now();
   }
   st.stalled = false;
-  st.doneAt = next === 'done' ? Date.now() : 0;
-  if (next === 'idle') { st.tps = 0; st.lastTokenAt = 0; }
+  st.doneAt = next === HUD_STATE.DONE ? Date.now() : 0;
+  if (next === HUD_STATE.IDLE) { st.tps = 0; st.lastTokenAt = 0; }
   if (changed) {
     log('state=' + next + (reason ? ' (' + reason + ')' : ''));
     return true;
@@ -138,7 +138,9 @@ function setState(next, reason) {
 
 function applyReport(body) {
   const now = Date.now();
-  if (Object.hasOwn(body, 'producerId') || Object.hasOwn(body, 'runId')) {
+  const validation = validateReport(body);
+  if (!validation.ok) return validation;
+  if (validation.kind === 'run') {
     const result = leases.report(body, now);
     if (!result.ok) return result;
     if (result.accepted) {
@@ -149,30 +151,9 @@ function applyReport(body) {
     return { ok: true, accepted: result.accepted, snapshot: snapshot() };
   }
 
-  if (body.state !== undefined && body.state !== null) {
-    if (typeof body.state !== 'string' || !STATES.has(body.state)) {
-      return { ok: false, error: 'state must be one of idle|thinking|streaming|done' };
-    }
-  }
-  if (body.tokens !== undefined && body.tokens !== null) {
-    if (typeof body.tokens !== 'number' || !Number.isFinite(body.tokens) || body.tokens < 0 || body.tokens > 1_000_000) {
-      return { ok: false, error: 'tokens must be a number in [0, 1e6]' };
-    }
-  }
-  if (body.temp !== undefined && body.temp !== null) {
-    if (typeof body.temp !== 'number' || !Number.isFinite(body.temp) || body.temp < 0 || body.temp > 150) {
-      return { ok: false, error: 'temp must be a number in [0, 150]' };
-    }
-  }
-  if (body.queue !== undefined && body.queue !== null) {
-    if (typeof body.queue !== 'number' || !Number.isFinite(body.queue) || body.queue < 0 || body.queue > 64) {
-      return { ok: false, error: 'queue must be a number in [0, 64]' };
-    }
-  }
-
   let changed = false;
 
-  if (typeof body.state === 'string' && STATES.has(body.state)) {
+  if (typeof body.state === 'string') {
     changed = setState(body.state, (body.source ? body.source + ': ' : '') + 'report') || changed;
   }
   if (typeof body.tokens === 'number' && body.tokens > 0) {
@@ -180,14 +161,14 @@ function applyReport(body) {
     st.tokensTotal += n;
     tokenWindow.push({ t: now, n });
     st.lastTokenAt = now;
-    if (st.state === 'streaming' && st.stalled) {
+    if (st.state === HUD_STATE.STREAMING && st.stalled) {
       st.stalled = false;
       log('stalled cleared by tokens');
       changed = true;
     }
   }
-  if (typeof body.temp === 'number') st.temp = Math.round(clamp(body.temp, 0, 150) * 10) / 10;
-  if (typeof body.queue === 'number') st.queue = Math.round(clamp(body.queue, 0, 64));
+  if (typeof body.temp === 'number') st.temp = Math.round(body.temp * 10) / 10;
+  if (typeof body.queue === 'number') st.queue = Math.round(body.queue);
   if (body.state !== undefined) {
     st.lastActivity = now;
   }
@@ -214,10 +195,10 @@ function tick() {
   st.heat += (target - st.heat) * (1 - Math.exp(-dt / HEAT_TAU));
 
   let changed = false;
-  if (st.state === 'done' && st.doneAt && t - st.doneAt > DONE_TO_IDLE) {
-    changed = setState('idle', 'done→idle') || changed;
+  if (st.state === HUD_STATE.DONE && st.doneAt && t - st.doneAt > DONE_TO_IDLE) {
+    changed = setState(HUD_STATE.IDLE, 'done→idle') || changed;
   }
-  if (st.state === 'streaming' && !st.stalled) {
+  if (st.state === HUD_STATE.STREAMING && !st.stalled) {
     const last = st.lastTokenAt || st.enteredAt;
     if (t - last > STALL_AFTER) {
       st.stalled = true;
@@ -225,14 +206,14 @@ function tick() {
       changed = true;
     }
   }
-  if (st.state === 'streaming' && st.stalled) {
+  if (st.state === HUD_STATE.STREAMING && st.stalled) {
     const last = st.lastTokenAt || st.enteredAt;
     if (t - last > STALL_TO_IDLE) {
-      changed = setState('idle', 'stall timeout') || changed;
+      changed = setState(HUD_STATE.IDLE, 'stall timeout') || changed;
     }
   }
-  if (!st.stalled && st.state === 'thinking' && t - st.lastActivity > IDLE_AFTER) {
-    changed = setState('idle', 'idle timeout') || changed;
+  if (!st.stalled && st.state === HUD_STATE.THINKING && t - st.lastActivity > IDLE_AFTER) {
+    changed = setState(HUD_STATE.IDLE, 'idle timeout') || changed;
   }
 
   if (changed || t - lastBroadcastAt >= 1000) broadcast();
@@ -357,14 +338,11 @@ const server = createServer((req, res) => {
     return;
   }
 
-  if (req.method === 'POST' && url.pathname === '/api/report') {
+  if (req.method === 'POST' && url.pathname === REPORT_PATH) {
     readBody(req).then((raw) => {
       let body = null;
       try { body = raw.trim() === '' ? {} : JSON.parse(raw); }
       catch { return sendJson(res, 400, { ok: false, error: 'invalid JSON' }); }
-      if (body === null || typeof body !== 'object' || Array.isArray(body)) {
-        return sendJson(res, 400, { ok: false, error: 'body must be a JSON object' });
-      }
       const result = applyReport(body);
       sendJson(res, result.ok ? 200 : (result.status ?? 400), result);
     }).catch((err) => {

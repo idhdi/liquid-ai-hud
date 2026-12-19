@@ -2,11 +2,11 @@
 // daemon. It never writes session events and never changes agent decisions.
 import { createHudRunClient } from '../sdk/index.mjs';
 import { createBridge } from './bridge.js';
+import { DSH_EVENT } from './events.js';
 
 const DEFAULT_BASE_URL = 'http://127.0.0.1:17861';
 const DEFAULT_TIMEOUT_MS = 1000;
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
-const EVENTS = ['agent/status', 'agent/assistant-stream', 'agent/error', 'agent/disposed'];
 
 // Only a local HUD daemon is supported: this keeps state/count telemetry from
 // ever being sent to a remote host, even through a misconfigured patch.
@@ -77,7 +77,7 @@ export function apply(ctx, config = {}) {
 
   try {
     ctx.effect(() => {
-      for (const event of EVENTS) register(event);
+      for (const event of Object.values(DSH_EVENT)) register(event);
       return cleanup;
     }, 'liquid-ai-hud: report DSH activity');
   } catch (error) {
