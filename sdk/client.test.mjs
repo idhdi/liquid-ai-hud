@@ -92,6 +92,7 @@ test('a timed out request is dropped without retrying or rejecting the host', as
   await hud.state('thinking');
   assert.equal(aborted, true);
   assert.equal(reports.length, 1);
+  assert.equal(hud.getDiagnostics().timedOut, 1);
   await hud.close();
   assert.equal(reports.length, 2);
 });
@@ -114,5 +115,6 @@ test('while blocked, updates share one pending slot and retain the latest values
   assert.equal(reports[1].state, 'streaming');
   assert.equal(reports[1].tokensTotal, 1000);
   assert.equal(reports[1].queue, 9);
+  assert.equal(hud.getDiagnostics().coalesced, 1000);
   await hud.close();
 });

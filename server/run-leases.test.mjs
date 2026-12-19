@@ -27,6 +27,9 @@ test('fresh renewal extends a streaming lease but replay cannot keep it alive', 
   assert.equal(store.report(renewal, start + 6000).accepted, false);
   assert.equal(store.view(start + RUN_LEASE_MS).activeRuns, 1);
   assert.equal(store.view(start + RUN_LEASE_MS + 3000).activeRuns, 0);
+  assert.deepEqual(store.sources(start + RUN_LEASE_MS + 3000), [{
+    kind: 'lease', source: 'profile-a', state: 'idle', activeRuns: 0, lastReportAt: start + 3000,
+  }]);
   assert.equal(store.report(renewal, start + RUN_LEASE_MS + 3001).accepted, false);
 });
 

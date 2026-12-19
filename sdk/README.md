@@ -25,6 +25,12 @@ const hud = createHudClient(); await hud.state('thinking');
 
 在仓库根目录运行 `npm run sdk-check` 和 `npm run lease-check` 复验。
 
+### 诊断
+
+默认不输出日志。调用 `hud.getDiagnostics()` 可读取本客户端的计数和最后一次错误。计数区分 HTTP 成功、拒绝、超时、取消、丢弃的快照、合并的更新和忽略的输入。HTTP 成功表示收到 2xx，daemon 忽略的重复或乱序快照可在服务端健康数据中查看。
+
+`createHudClient({ debug: true })` 启用控制台告警。也可传入 `logger(entry)` 或带 `warn(entry)` 的 logger。每个诊断组件最多每 10 秒输出一次失败摘要，所有失败仍计数。错误只记录类别、时间和可用的 HTTP 状态，不记录 URL、请求体或响应体。日志回调失败不会中断应用。
+
 ## 独立打包
 
 在仓库根目录运行 `npm pack ./sdk`，生成独立 SDK tarball。在消费项目中用 `npm install <tarball 路径>` 安装，然后从 `@idhdi/liquid-ai-hud-sdk` 导入客户端。协议常量和校验可从 `@idhdi/liquid-ai-hud-sdk/protocol` 导入。包内只包含 SDK 和协议，与 daemon、DSH 运行环境无依赖关系。目前使用本地打包流程，包仍标记为 private。

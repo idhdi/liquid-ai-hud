@@ -7,8 +7,9 @@
 //           HUD_GPU / HUD_GPU_CMD / HUD_GPU_INDEX / HUD_GPU_INTERVAL（见 gpu.mjs）
 import { createServer } from 'node:http';
 import { createGpuSampler } from './gpu.mjs';
+import { createReportHealth } from './report-health.mjs';
 import { createRunLeases, runStatePriority } from './run-leases.mjs';
-import { HUD_STATE, REPORT_PATH, validateReport } from '../sdk/protocol.mjs';
+import { HUD_STATE, REPORT_PATH, isReportId, validateReport } from '../sdk/protocol.mjs';
 
 function failConfig(msg) {
   console.error('[hud] 配置错误: ' + msg);
@@ -60,6 +61,7 @@ const st = {
 };
 const tokenWindow = []; // { t, n }
 const leases = createRunLeases();
+const reportHealth = createReportHealth();
 
 function presentation(now) {
   const { primary, activeRuns, queue } = leases.view(now);
@@ -136,9 +138,8 @@ function setState(next, reason) {
   return false;
 }
 
-function applyReport(body) {
+function applyReport(body, validation) {
   const now = Date.now();
-  const validation = validateReport(body);
   if (!validation.ok) return validation;
   if (validation.kind === 'run') {
     const result = leases.report(body, now);
@@ -154,7 +155,7 @@ function applyReport(body) {
   let changed = false;
 
   if (typeof body.state === 'string') {
-    changed = setState(body.state, (body.source ? body.source + ': ' : '') + 'report') || changed;
+    changed = setState(body.state, (isReportId(body.source) ? body.source + ': ' : '') + 'report') || changed;
   }
   if (typeof body.tokens === 'number' && body.tokens > 0) {
     const n = Math.round(body.tokens);
@@ -284,14 +285,20 @@ function readBody(req, limit = MAX_BODY) {
 }
 
 const server = createServer((req, res) => {
+  let url;
+  try {
+    url = new URL(req.url, 'http://local');
+  } catch {
+    return sendJson(res, 400, { ok: false, error: 'invalid request URL' });
+  }
+  const isReport = req.method === 'POST' && url.pathname === REPORT_PATH;
   res.setHeader('Vary', 'Origin');
   if (!isAllowedOrigin(req.headers.origin)) {
+    if (isReport) reportHealth.record(Date.now(), 'rejected');
     req.resume();
     return sendJson(res, 403, { ok: false, error: 'origin not allowed' });
   }
   cors(res);
-
-  const url = new URL(req.url, 'http://local');
 
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
@@ -300,13 +307,17 @@ const server = createServer((req, res) => {
 
   if (req.method === 'GET' && url.pathname === '/health') {
     const g = gpu.current();
-    const { state, activeRuns } = presentation(Date.now());
+    const now = Date.now();
+    const { state, activeRuns } = presentation(now);
+    const { legacySources, ...reports } = reportHealth.snapshot(now);
     return sendJson(res, 200, {
       ok: true,
       state,
       activeRuns,
       uptime: Date.now() - st.booted,
       sseClients: clients.size,
+      reports,
+      sources: [...leases.sources(now), ...legacySources],
       gpu: { mode: g.mode, ok: g.ok, disabled: g.disabled },
     });
   }
@@ -338,14 +349,28 @@ const server = createServer((req, res) => {
     return;
   }
 
-  if (req.method === 'POST' && url.pathname === REPORT_PATH) {
+  if (isReport) {
+    let recorded = false;
+    function record(outcome, legacyReport) {
+      if (recorded) return;
+      recorded = true;
+      reportHealth.record(Date.now(), outcome, legacyReport);
+    }
     readBody(req).then((raw) => {
       let body = null;
       try { body = raw.trim() === '' ? {} : JSON.parse(raw); }
-      catch { return sendJson(res, 400, { ok: false, error: 'invalid JSON' }); }
-      const result = applyReport(body);
+      catch {
+        record('rejected');
+        return sendJson(res, 400, { ok: false, error: 'invalid JSON' });
+      }
+      const validation = validateReport(body);
+      const result = applyReport(body, validation);
+      const outcome = !result.ok ? 'rejected' : result.accepted === false ? 'ignored' : 'accepted';
+      record(outcome, validation.kind === 'legacy' ? body : undefined);
       sendJson(res, result.ok ? 200 : (result.status ?? 400), result);
     }).catch((err) => {
+      if (res.headersSent) return;
+      record('rejected');
       if (err.statusCode === 413) {
         res.writeHead(413, {
           'Content-Type': 'application/json; charset=utf-8',
@@ -355,7 +380,7 @@ const server = createServer((req, res) => {
         });
         return res.end(JSON.stringify({ ok: false, error: 'body too large', limit: MAX_BODY }));
       }
-      if (!res.headersSent) sendJson(res, 400, { ok: false, error: err.message || 'bad request' });
+      sendJson(res, 400, { ok: false, error: err.message || 'bad request' });
     });
     return;
   }

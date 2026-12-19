@@ -76,6 +76,7 @@ test('a terminal snapshot replaces queued updates and cancels the in-flight repo
   await Promise.all([first, done]);
   await hud.close();
   assert.equal(maxActive, 1);
+  assert.equal(hud.getDiagnostics().cancelled, 1);
   assert.deepEqual(reports.map(r => [r.state, r.tokensTotal]), [['thinking', 0], ['done', 6]]);
   assert.ok(reports[1].seq > reports[0].seq);
 });

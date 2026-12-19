@@ -8,7 +8,7 @@ import { createFakeCtx } from '../tools/fake-ctx.mjs';
 const EVENTS = ['agent/status', 'agent/assistant-stream', 'agent/error', 'agent/disposed'];
 const AGENT = { id: 'apply-agent' };
 
-async function startStub() {
+async function startStub(responseStatus = 204) {
   const reports = [];
   const server = createServer((req, res) => {
     let body = '';
@@ -17,7 +17,7 @@ async function startStub() {
     req.on('end', () => {
       if (req.method === 'POST' && req.url === '/api/report') {
         reports.push(JSON.parse(body));
-        res.writeHead(204);
+        res.writeHead(responseStatus);
       } else {
         res.writeHead(404);
       }
@@ -132,5 +132,22 @@ test('listeners never throw on malformed payloads', async (t) => {
   });
   await delay(50);
   assert.deepEqual(stub.reports, []);
+  fake.dispose();
+});
+
+test('injected diagnostics report contract and delivery failures without leaking payloads', async t => {
+  const stub = await startStub(400);
+  t.after(() => stub.close());
+  const fake = createFakeCtx();
+  const logs = [];
+  apply(fake.ctx, { baseUrl: stub.baseUrl, logger: entry => logs.push(entry) });
+  fake.emit('agent/assistant-stream', {
+    agent: AGENT, frame: { type: 'new-shape', content: 'private event text' },
+  });
+  fake.emit('agent/status', { agent: AGENT, status: 'running' });
+  await waitFor(() => logs.some(entry => entry.component === 'sdk'));
+  assert.equal(logs.find(entry => entry.component === 'dsh-bridge').lastError.code, 'event_contract:agent/assistant-stream');
+  assert.equal(logs.find(entry => entry.component === 'sdk').lastError.status, 400);
+  assert.doesNotMatch(JSON.stringify(logs), /private event text/);
   fake.dispose();
 });

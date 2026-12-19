@@ -39,7 +39,7 @@ export function createRunLeases() {
     const enteredAt = expired || state !== previous.state ? now : previous.enteredAt;
     const delta = tokensTotal - (previous?.tokensTotal ?? 0);
     runs.set(key, {
-      seq, state, tokensTotal, queue: Math.round(queue), terminal, visibleUntil, enteredAt,
+      producerId, seq, state, tokensTotal, queue: Math.round(queue), terminal, visibleUntil, enteredAt, updatedAt: now,
       retainUntil: now + HISTORY_MS,
     });
     return {
@@ -71,5 +71,22 @@ export function createRunLeases() {
     return { primary, activeRuns, queue };
   }
 
-  return { report, prune, view };
+  function sources(now) {
+    const byProducer = new Map();
+    for (const run of runs.values()) {
+      if (run.retainUntil <= now) continue;
+      let entry = byProducer.get(run.producerId);
+      if (!entry) {
+        entry = { kind: 'lease', source: run.producerId, state: HUD_STATE.IDLE, activeRuns: 0, lastReportAt: 0 };
+        byProducer.set(run.producerId, entry);
+      }
+      entry.lastReportAt = Math.max(entry.lastReportAt, run.updatedAt);
+      if (run.visibleUntil <= now) continue;
+      if (!run.terminal) entry.activeRuns++;
+      if (runStatePriority(run.state) > runStatePriority(entry.state)) entry.state = run.state;
+    }
+    return [...byProducer.values()];
+  }
+
+  return { report, prune, view, sources };
 }

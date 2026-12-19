@@ -12,7 +12,7 @@ const ID = /^[A-Za-z0-9._:-]{1,128}$/;
 const STATES = Object.values(HUD_STATE);
 
 const inRange = (value, max) => Number.isFinite(value) && value >= 0 && value <= max;
-const isId = value => typeof value === 'string' && ID.test(value);
+export const isReportId = value => typeof value === 'string' && ID.test(value);
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 export const isHudState = value => STATES.includes(value);
 export const isTerminalState = value => value === HUD_STATE.IDLE || value === HUD_STATE.DONE;
@@ -22,7 +22,7 @@ export const isQueue = value => inRange(value, MAX_QUEUE);
 export function isRunSnapshot(report) {
   if (!isRecord(report)) return false;
   const { producerId, runId, seq, sentAt, state, tokensTotal, queue = 0 } = report;
-  return isId(producerId) && isId(runId)
+  return isReportId(producerId) && isReportId(runId)
     && Number.isSafeInteger(seq) && seq >= 1 && Number.isSafeInteger(sentAt)
     && isHudState(state) && Number.isSafeInteger(tokensTotal) && tokensTotal >= 0
     && isQueue(queue);

@@ -4,6 +4,7 @@
 // exercised with synthetic AssistantStreamFrame payloads in a sandbox.
 
 import { HUD_STATE, MAX_TOKEN_INCREMENT } from '../sdk/protocol.mjs';
+import { createDiagnostics } from '../sdk/diagnostics.mjs';
 import { decodeDshEvent, DshContractError } from './events.js';
 const WIDE_CHAR = 0x2e80;
 const DEFAULT_END_SETTLE_MS = 300;
@@ -24,7 +25,9 @@ export function createBridge({
   hud,
   unitsPerToken = 4,
   endSettleMs = DEFAULT_END_SETTLE_MS,
-  onContractMismatch = (event, reason) => console.warn('[liquid-ai-hud] DSH event ignored (' + event + '): ' + reason),
+  onContractMismatch,
+  logger,
+  debug = false,
 } = {}) {
   if (!hud || typeof hud.state !== 'function' || typeof hud.tokens !== 'function') {
     throw new TypeError('createBridge requires a HUD client with state() and tokens()');
@@ -35,6 +38,7 @@ export function createBridge({
   // Only agents currently running are kept. A record lives from the first
   // running/stream signal until status idle or disposal.
   const agents = new Map();
+  const diagnostics = createDiagnostics({ component: 'dsh-bridge', logger, debug });
   const reportedContracts = new Set();
   let hudState = HUD_STATE.IDLE;
   let finishPending = false;
@@ -44,9 +48,9 @@ export function createBridge({
   function call(method, ...args) {
     try {
       const result = hud[method]?.(...args);
-      if (result && typeof result.catch === 'function') result.catch(() => {});
+      if (result && typeof result.catch === 'function') result.catch(() => diagnostics.fail('hud_callback'));
     } catch {
-      // Telemetry must never escape into DSH's event dispatch.
+      diagnostics.fail('hud_callback');
     }
   }
 
@@ -183,10 +187,12 @@ export function createBridge({
       try {
         event = decodeDshEvent(name, payload);
       } catch (error) {
-        if (!reportedContracts.has(name)) {
+        diagnostics.count('dropped');
+        diagnostics.fail('event_contract:' + name);
+        if (onContractMismatch && !reportedContracts.has(name)) {
           reportedContracts.add(name);
           const reason = error instanceof DshContractError ? error.message : 'could not read event payload';
-          onContractMismatch(name, reason);
+          void Promise.resolve(onContractMismatch(name, reason)).catch(() => diagnostics.fail('contract_callback'));
         }
         return;
       }
@@ -209,7 +215,7 @@ export function createBridge({
         onStream(event);
       }
     } catch {
-      // Malformed payloads and mapping bugs stay inside the plugin.
+      diagnostics.fail('event_mapping');
     }
   }
 
@@ -223,22 +229,12 @@ export function createBridge({
     if (hudState === HUD_STATE.THINKING || hudState === HUD_STATE.STREAMING) {
       // Unloading the plugin must not leave a phantom "thinking" HUD until the
       // daemon's own timeout expires.
-      try {
-        const result = hud.state(HUD_STATE.IDLE);
-        if (result && typeof result.catch === 'function') result.catch(() => {});
-      } catch {
-        // Ignore telemetry failures during teardown.
-      }
+      call('state', HUD_STATE.IDLE);
     }
     hudState = HUD_STATE.IDLE;
     agents.clear();
     finishPending = false;
-    try {
-      const result = hud.close?.();
-      if (result && typeof result.catch === 'function') result.catch(() => {});
-    } catch {
-      // Ignore telemetry failures during teardown.
-    }
+    call('close');
   }
 
   return { handle, close };

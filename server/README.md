@@ -106,7 +106,9 @@ SSE。连接时先发 `event: init`，之后状态/停滞后立即发 `event: sn
 
 ### GET /health
 
-`{ ok, state, uptime, sseClients, gpu: { mode, ok, disabled } }`。其中 `sseClients` 是当前 SSE 客户端数。
+`sseClients` 是当前 SSE 客户端数。`reports` 提供最近约 60 秒已处理的上报数（按秒聚合），包含 `received`、`accepted`、`ignored`、`rejected`。重复、乱序和过期快照计入 `ignored`。校验失败、超大请求体和不允许的 Origin 计入 `rejected`。
+
+`sources` 按 producer 汇总租约状态、活跃运行数和最后接受时间。旧客户端保留最近 60 秒内最多 64 个来源的最后显式状态，该字段是上报记录。它不代表旧全局状态机的当前状态。诊断数据保存在内存中，重启后重新计数。
 
 ## GPU 采集
 
