@@ -18,7 +18,8 @@
 | `agent/disposed` | 从活跃集合移除；若该 agent 仍 busy 则按完成收尾 |
 
 - 多会话：取所有活跃 agent 的聚合。任一在流式就是 `streaming`，否则任一 busy 就是 `thinking`，全部结束且有待收尾的运行则发一次 `done`。
-- 心跳：任一 agent 仍 busy 且 HUD 处于 `thinking` 时，每 5 秒重报一次 `thinking`，避免 DSH 长时间工具调用/推理期间 daemon 的 10 秒 `thinking` 超时把 HUD 打回 `idle`。进入 `streaming` 或结束时停止心跳，停顿交给 daemon 的 `stalled` 判定。
+- 租约：bridge 将 DSH 事件映射为状态变化，由 SDK 每 3 秒续租当前运行，daemon 按 12 秒租约处理意外退出。不同 DSH 插件实例拥有独立的 producer ID，同一实例内的 agent 仍按上面的规则聚合。
+- 升级时先启动支持租约的 daemon，再重载插件。旧 daemon 不认识完整快照的累计 token 字段。
 - token 是**估计值**，只用于 HUD 波纹/TPS，不是计费口径：CJK 等宽字符按 1 token/字，其余每 4 个字符计 1 token，小数余量跨 chunk 累计。`usage` chunk 暂未使用。
 - 卸载插件时如果 HUD 仍在 `thinking`/`streaming`，会立刻上报 `idle`，避免残留状态一直等到 daemon 超时。
 - 上报完全异步且静默失败；回调全部包在 `try/catch` 里。daemon 没开不影响 DSH。
@@ -49,7 +50,7 @@ node --test dsh-plugin/test
 node dsh-plugin/tools/live-check.mjs
 ```
 
-- `dsh-plugin/test/bridge.test.mjs`：用合成帧和假 HUD 客户端检查状态映射、token 估计、多 agent 聚合、`thinking` 心跳、异常与卸载清理。
+- `dsh-plugin/test/bridge.test.mjs`：用合成帧和假 HUD 客户端检查状态映射、token 估计、多 agent 聚合、异常与卸载清理。
 - `dsh-plugin/test/apply.test.mjs`：用假 Cordis context + 本地 stub HTTP 服务，验证事件注册、SDK 上报顺序和 cleanup。
 - `dsh-plugin/tools/live-check.mjs`：自启临时真实 daemon（随机回环端口），用假 context 注入合成事件，从真实 SSE `/events` 验证 `thinking → streaming → done`、`tokensTotal` 和卸载清理。
 
@@ -60,7 +61,7 @@ node dsh-plugin/tools/live-check.mjs
 - 环境：DSH Desktop `0.3.0-rc.1`（`desktop` profile），HUD daemon 监听 `127.0.0.1:17861`（`HUD_GPU=off`）。插件用 `plugin_manager install_bundle` 以本地目录 link 安装，返回 `application: applied`、`warnings: []`；profile 行 `include:liquid-ai-hud-bridge` 存在。
 - 真实事件：本会话和真实 subagent 的 `agent/assistant-stream` 都驱动了 daemon。subagent 纯文本输出期间，SSE 记录到 `thinking → streaming`，`tokensTotal` 从 599 增至 1255（+656）；本会话的工具调用同样触发 `streaming` 和 token 计数。
 - 完整收尾（本地时间 2026-12-19）：一轮结束后 SSE 在 13:43:08.275 收到 `done`，13:43:10.853 回到 `idle`，间隔约 2.58s，符合 daemon 的 2.5s `done → idle` 超时。
-- 心跳：真机长工具等待时曾观察到 daemon 的 10s `thinking` 超时把状态打回 `idle`；加入 5s 心跳并热重载插件后，连续 13s 无事件仍保持 `thinking`（`since=13167ms`）且未再出现该超时。
+- 历史现象：旧增量协议曾在长工具等待中触发 10 秒 `thinking` 超时。现在租约覆盖 `thinking` 和 `streaming`，运行结束或插件卸载时停止续租。
 - 回归：`npm.cmd run dsh-check` 单元/接线测试 10/10、真实临时 daemon 集成 2/2。
 - 资源检查：manifest 导出、`locale/en.json`、`locale/zh.json`、`icon.svg`（1956 字节有效 SVG）均通过；从 profile 目录 `import('liquid-ai-hud-dsh')` 能解析到 `index.js` 的 `apply`。
 

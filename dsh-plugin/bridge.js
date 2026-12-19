@@ -6,7 +6,6 @@
 const MAX_TOKENS_PER_CALL = 1_000_000;
 const WIDE_CHAR = 0x2e80;
 const DEFAULT_END_SETTLE_MS = 300;
-const DEFAULT_HEARTBEAT_MS = 5_000;
 const STATE_IDLE = 'idle';
 const STATE_THINKING = 'thinking';
 const STATE_STREAMING = 'streaming';
@@ -32,14 +31,12 @@ export function createBridge({
   hud,
   unitsPerToken = 4,
   endSettleMs = DEFAULT_END_SETTLE_MS,
-  heartbeatMs = DEFAULT_HEARTBEAT_MS,
 } = {}) {
   if (!hud || typeof hud.state !== 'function' || typeof hud.tokens !== 'function') {
     throw new TypeError('createBridge requires a HUD client with state() and tokens()');
   }
   const units = Number.isInteger(unitsPerToken) && unitsPerToken > 0 ? unitsPerToken : 4;
   const settleMs = Number.isFinite(endSettleMs) && endSettleMs >= 0 ? endSettleMs : DEFAULT_END_SETTLE_MS;
-  const beatMs = Number.isFinite(heartbeatMs) && heartbeatMs > 0 ? heartbeatMs : DEFAULT_HEARTBEAT_MS;
 
   // Only agents currently running are kept. A record lives from the first
   // running/stream signal until status idle or disposal.
@@ -48,7 +45,6 @@ export function createBridge({
   let finishPending = false;
   let closed = false;
   let settleTimer;
-  let heartbeatTimer;
 
   function call(method, ...args) {
     try {
@@ -82,38 +78,10 @@ export function createBridge({
     return false;
   }
 
-  function stopHeartbeat() {
-    if (!heartbeatTimer) return;
-    clearInterval(heartbeatTimer);
-    heartbeatTimer = undefined;
-  }
-
-  // While an agent is busy but not streaming (tool execution, long reasoning),
-  // DSH emits no further state changes. Re-assert thinking so the daemon's 10 s
-  // thinking timeout does not drop the HUD to idle mid-run.
-  function startHeartbeat() {
-    if (closed || heartbeatTimer) return;
-    heartbeatTimer = setInterval(() => {
-      if (closed || hudState !== STATE_THINKING || anyStreaming() || !anyBusy()) {
-        stopHeartbeat();
-        return;
-      }
-      call('state', STATE_THINKING);
-    }, beatMs);
-    if (typeof heartbeatTimer.unref === 'function') heartbeatTimer.unref();
-  }
-
   function refresh() {
     if (closed) return;
-    if (anyStreaming()) {
-      stopHeartbeat();
-      return sendState(STATE_STREAMING);
-    }
-    if (anyBusy()) {
-      startHeartbeat();
-      return sendState(STATE_THINKING);
-    }
-    stopHeartbeat();
+    if (anyStreaming()) return sendState(STATE_STREAMING);
+    if (anyBusy()) return sendState(STATE_THINKING);
     if (finishPending) {
       finishPending = false;
       // The daemon holds `done` for its own pulse and then returns to idle.
@@ -263,7 +231,6 @@ export function createBridge({
       clearTimeout(settleTimer);
       settleTimer = undefined;
     }
-    stopHeartbeat();
     if (hudState === STATE_THINKING || hudState === STATE_STREAMING) {
       // Unloading the plugin must not leave a phantom "thinking" HUD until the
       // daemon's own timeout expires.

@@ -7,6 +7,7 @@
 //           HUD_GPU / HUD_GPU_CMD / HUD_GPU_INDEX / HUD_GPU_INTERVAL（见 gpu.mjs）
 import { createServer } from 'node:http';
 import { createGpuSampler } from './gpu.mjs';
+import { createRunLeases, runStatePriority } from './run-leases.mjs';
 
 function failConfig(msg) {
   console.error('[hud] 配置错误: ' + msg);
@@ -58,25 +59,40 @@ const st = {
   booted: Date.now(),
 };
 const tokenWindow = []; // { t, n }
+const leases = createRunLeases();
+
+function presentation(now) {
+  const { primary, activeRuns, queue } = leases.view(now);
+  const useLease = primary && runStatePriority(primary.state) >= runStatePriority(st.state);
+  return {
+    activeRuns,
+    queue: queue + st.queue,
+    state: useLease ? primary.state : st.state,
+    stalled: useLease ? false : st.stalled,
+    since: now - (useLease ? primary.enteredAt : st.enteredAt),
+  };
+}
 
 function snapshot() {
   const t = Date.now();
   const g = gpu.current();
   const gpuTemp = g.ok && typeof g.tempC === 'number' ? g.tempC : null;
+  const { state, stalled, queue, since, activeRuns } = presentation(t);
   return {
     seq: ++seq,
     ts: t,
-    state: st.state,
-    stalled: st.stalled,
+    state,
+    stalled,
     tps: Math.round(st.tps * 10) / 10,
     tokensTotal: st.tokensTotal,
     temp: st.temp,
     tempSource: gpuTemp !== null ? 'gpu' : st.temp !== null ? 'report' : null,
     gpu: g,
-    queue: st.queue,
+    queue,
     heat: Math.round(st.heat * 1000) / 1000,
-    since: t - st.enteredAt,
+    since,
     uptime: t - st.booted,
+    activeRuns,
   };
 }
 
@@ -122,6 +138,16 @@ function setState(next, reason) {
 
 function applyReport(body) {
   const now = Date.now();
+  if (Object.hasOwn(body, 'producerId') || Object.hasOwn(body, 'runId')) {
+    const result = leases.report(body, now);
+    if (!result.ok) return result;
+    if (result.accepted) {
+      st.tokensTotal += result.delta;
+      if (result.rateDelta > 0) tokenWindow.push({ t: now, n: result.rateDelta });
+      if (result.changed) broadcast();
+    }
+    return { ok: true, accepted: result.accepted, snapshot: snapshot() };
+  }
 
   if (body.state !== undefined && body.state !== null) {
     if (typeof body.state !== 'string' || !STATES.has(body.state)) {
@@ -175,6 +201,7 @@ function applyReport(body) {
 
 function tick() {
   const t = Date.now();
+  leases.prune(t);
   while (tokenWindow.length && t - tokenWindow[0].t > TPS_WINDOW) tokenWindow.shift();
   const sum = tokenWindow.reduce((a, b) => a + b.n, 0);
   st.tps = sum === 0 ? 0 : (sum / TPS_WINDOW) * 1000;
@@ -183,7 +210,7 @@ function tick() {
   const g = gpu.current();
   const tempForHeat = g.ok && typeof g.tempC === 'number' ? g.tempC : st.temp;
   const tempNorm = tempForHeat === null ? 0 : clamp((tempForHeat - 50) / 35, 0, 1);
-  const queueNorm = clamp(st.queue / 8, 0, 1);
+  const queueNorm = clamp((st.queue + leases.view(t).queue) / 8, 0, 1);
   const target = Math.min(1, tempNorm * 0.7 + queueNorm * 0.3);
   const dt = Math.min(1000, t - lastTickAt);
   lastTickAt = t;
@@ -295,9 +322,11 @@ const server = createServer((req, res) => {
 
   if (req.method === 'GET' && url.pathname === '/health') {
     const g = gpu.current();
+    const { state, activeRuns } = presentation(Date.now());
     return sendJson(res, 200, {
       ok: true,
-      state: st.state,
+      state,
+      activeRuns,
       uptime: Date.now() - st.booted,
       sseClients: clients.size,
       gpu: { mode: g.mode, ok: g.ok, disabled: g.disabled },
@@ -340,7 +369,7 @@ const server = createServer((req, res) => {
         return sendJson(res, 400, { ok: false, error: 'body must be a JSON object' });
       }
       const result = applyReport(body);
-      sendJson(res, result.ok ? 200 : 400, result);
+      sendJson(res, result.ok ? 200 : (result.status ?? 400), result);
     }).catch((err) => {
       if (err.statusCode === 413) {
         res.writeHead(413, {

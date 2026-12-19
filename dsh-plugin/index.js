@@ -1,6 +1,6 @@
 // DSH Host-only observer: forwards agent activity to a local Liquid AI HUD
 // daemon. It never writes session events and never changes agent decisions.
-import { createHudClient } from '../sdk/index.mjs';
+import { createHudRunClient } from '../sdk/index.mjs';
 import { createBridge } from './bridge.js';
 
 const DEFAULT_BASE_URL = 'http://127.0.0.1:17861';
@@ -47,7 +47,7 @@ export function apply(ctx, config = {}) {
     else console.warn(`[liquid-ai-hud] timeoutMs must be a number in [50, 30000]; using ${DEFAULT_TIMEOUT_MS}`);
   }
 
-  const hud = createHudClient({ baseUrl, timeoutMs });
+  const hud = createHudRunClient({ baseUrl, timeoutMs });
   const bridge = createBridge({ hud });
   const offs = [];
 

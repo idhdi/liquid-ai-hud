@@ -66,13 +66,15 @@ test('apply wires DSH events through the SDK and cleans up on unload', async (t)
   });
   fake.emit('agent/status', { agent: AGENT, status: 'idle' });
 
-  await waitFor(() => stub.reports.length >= 4);
-  assert.deepEqual(stub.reports, [
-    { state: 'thinking' },
-    { tokens: 2 },
-    { state: 'streaming' },
-    { state: 'done' },
+  await waitFor(() => stub.reports.length >= 3);
+  assert.deepEqual(stub.reports.map(({ state, tokensTotal }) => ({ state, tokensTotal })), [
+    { state: 'thinking', tokensTotal: 0 },
+    { state: 'streaming', tokensTotal: 2 },
+    { state: 'done', tokensTotal: 2 },
   ]);
+  assert.deepEqual(stub.reports.map(({ seq }) => seq), [1, 2, 3]);
+  assert.ok(stub.reports.every(({ producerId, runId, sentAt }) =>
+    producerId === stub.reports[0].producerId && runId === stub.reports[0].runId && Number.isSafeInteger(sentAt)));
 
   fake.dispose();
   for (const event of EVENTS) assert.equal(fake.listenerCount(event), 0);

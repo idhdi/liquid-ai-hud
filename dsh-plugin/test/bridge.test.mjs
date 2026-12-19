@@ -176,7 +176,7 @@ test('close clears an active HUD state, cancels pending settle and ignores later
   assert.deepEqual(idle.calls, [['close']]);
 
   const { hud, calls } = createFakeHud();
-  const bridge = createBridge({ hud, endSettleMs: 20, heartbeatMs: 10 });
+  const bridge = createBridge({ hud, endSettleMs: 20 });
   bridge.handle('agent/status', status('running'));
   bridge.handle('agent/assistant-stream', chunk({ type: 'text-delta', index: 0, text: 'abcd' }));
   bridge.handle('agent/assistant-stream', frame('end', {
@@ -199,13 +199,12 @@ test('close clears an active HUD state, cancels pending settle and ignores later
   assert.equal(JSON.stringify(calls), frozen);
 });
 
-test('reports thinking periodically while busy and stops during streaming or after done', async () => {
+test('reports only state changes and leaves lease renewal to the SDK', async () => {
   const { hud, calls } = createFakeHud();
-  const bridge = createBridge({ hud, heartbeatMs: 15 });
+  const bridge = createBridge({ hud });
   bridge.handle('agent/status', status('running'));
   await delay(80);
-  const beats = calls.filter(([method, value]) => method === 'state' && value === 'thinking');
-  assert.ok(beats.length >= 2, 'expected repeated thinking heartbeats, got ' + beats.length);
+  assert.deepEqual(calls, [['state', 'thinking']]);
 
   bridge.handle('agent/assistant-stream', chunk({ type: 'text-delta', index: 0, text: 'abcd' }));
   const atStreaming = calls.length;

@@ -1,6 +1,6 @@
 # HUD daemon（核心版 + GPU 采集）
 
-状态：可运行的本地服务核心。**已实现**上报、快照、SSE、状态机、nvidia-smi GPU 采集；**尚未**接 SDK。
+状态：可运行的本地服务核心，包含上报、快照、SSE、运行租约、Node SDK 和 nvidia-smi GPU 采集。
 
 默认监听回环地址 `127.0.0.1:17861`，可通过 `HUD_HOST` 和 `HUD_PORT` 修改。
 
@@ -57,6 +57,10 @@ node server/tools/gpu-daemon-check.mjs      # 8/8，起临时 daemon 验证接�
 ### POST /api/report
 
 Node.js 应用可以用 [Node SDK](../sdk/README.md) 上报状态与 token，SDK 会合并 token 增量并静默处理 daemon 不可用的情况。
+
+支持运行租约的上报方使用同一 API 发送完整快照，字段为 `producerId`、`runId`、递增的 `seq`、毫秒时间戳 `sentAt`、显式 `state`、本轮累计 `tokensTotal`，可附带 `queue`。同一 producer 下的 run ID 应唯一。续租发送下一份快照，重复和乱序快照不重复计数，也不会延长租约。过期快照会被忽略。
+
+租约为 12 秒，`done` 保留 2.5 秒显示，`idle` 立即释放。多路运行优先显示 `streaming`、`thinking`、`done`，活跃运行的队列长度相加。结束记录和去重信息在内存中保留 2 分钟；daemon 重启后，活跃运行会随下一份快照恢复，已结束运行的历史不持久化。快照和健康检查都包含 `activeRuns`。不带运行标识的旧上报继续按增量和原有超时规则处理。
 
 应用在每次状态变化、每个 token chunk、每次采样时调；字段都可选。
 
@@ -167,6 +171,6 @@ SSE。连接时先发 `event: init`，之后状态/停滞后立即发 `event: sn
 
 - **只采 NVIDIA**：nvidia-smi 不覆盖 AMD 780M；推理在云端或换卡时设 `HUD_GPU=off`，靠 `queue` 兜底。`power.draw` 可能返回 `N/A`，解析成 `null`。
 - **lab 已接**：`lab/index.html?live=1&daemon=http://127.0.0.1:17861` 用 `/events` + `/api/snapshot` 驱动（`tools/live-check.mjs` 11/11）。壁纸正式包装还没做。
-- **没有 SDK**：Python / Node 两行接入、100ms 合并、失败开放。
+- **Python SDK 待实现**。Node SDK 支持增量与运行租约。
 - 单实例设计：一台机器一个 daemon；多客户端上报会合并，未做优先级。
 - 无鉴权：默认监听回环。本机进程可直接读写，浏览器请求受上述 Origin 规则约束。

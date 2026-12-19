@@ -1,7 +1,11 @@
 // Layer 1 sandbox check: synthetic DSH events -> plugin -> SDK -> real daemon.
 // The daemon runs on an ephemeral loopback port; no DSH profile is involved.
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
+import { createHudRunClient } from '../../sdk/index.mjs';
+import { RUN_LEASE_MS } from '../../server/run-leases.mjs';
 import { apply } from '../index.js';
 import { createFakeCtx } from './fake-ctx.mjs';
 import { runChecks } from '../../server/tools/check-daemon.mjs';
@@ -116,6 +120,34 @@ await runChecks(async ({ check, request, port }) => {
       await waitForSnapshot(request, (snapshot) => snapshot.state === 'idle');
     } finally {
       fake.dispose();
+    }
+  });
+
+  await check('异常退出的生产者租约过期，其他生产者继续显示', async () => {
+    const sdk = new URL('../../sdk/index.mjs', import.meta.url).href;
+    const child = spawn(process.execPath, ['--input-type=module', '-e', `
+      import { createHudRunClient } from ${JSON.stringify(sdk)};
+      const hud = createHudRunClient({ baseUrl: process.argv[1], producerId: 'crash-profile' });
+      await hud.state('streaming');
+      process.send('ready');
+    `, base], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'], windowsHide: true });
+    const exited = once(child, 'exit');
+    const survivor = createHudRunClient({ baseUrl: base, producerId: 'surviving-profile' });
+    try {
+      // Keep the producer alive through IPC until the test kills it without close().
+      await Promise.race([
+        once(child, 'message', { signal: AbortSignal.timeout(4000) }),
+        exited.then(() => { throw new Error('producer exited before reporting'); }),
+      ]);
+      await survivor.state('thinking');
+      await waitForSnapshot(request, value => value.activeRuns === 2 && value.state === 'streaming');
+      child.kill('SIGKILL');
+      await exited;
+      const current = await waitForSnapshot(request, value => value.activeRuns === 1, RUN_LEASE_MS + 2000);
+      assert.equal(current.state, 'thinking');
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      await survivor.close();
     }
   });
 });

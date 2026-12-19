@@ -13,6 +13,7 @@
     "api-check": "node server/tools/api-check.mjs",
     "hardening-check": "node server/tools/hardening-check.mjs",
     "sdk-check": "node --test sdk/client.test.mjs && node server/tools/sdk-check.mjs",
+    "lease-check": "node --test server/run-leases.test.mjs sdk/run-client.test.mjs && node dsh-plugin/tools/live-check.mjs",
     "dsh-check": "node --test dsh-plugin/test && node dsh-plugin/tools/live-check.mjs",
     "gpu-check": "node server/tools/gpu-check.mjs",
     "gpu-check:real": "node server/tools/gpu-check.mjs --real",
