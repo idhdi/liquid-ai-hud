@@ -167,6 +167,9 @@ SSE。连接时先发 `event: init`，之后状态/停滞后立即发 `event: sn
 - 非对象 body（数组/字符串/数字/布尔/null）与非法字段 400，空 body 200，400 带 CORS
 - 外部 Origin 返回 403，无 Origin、null 和本机 HTTP 来源仍可访问。
 - 定长和分块的 100 KiB 请求体均返回 413 JSON；SSE 断开后 `sseClients` 归零；413 和 SSE 断开后进程存活
+- 慢 SSE 检查在测试子进程中保留 Node 写队列，避免回环 TCP 缓冲区差异。可用 `HUD_CHECK_SSE_REPORTS` 和 `HUD_CHECK_SSE_WAIT_MS` 调整上报次数上限和上报结束后等待时间，默认为 2500 次和 3000 毫秒。
+
+单元测试通过 `npm run test:unit` 运行，定时行为用假时钟或显式时间戳验证。`npm run test:integration` 启动独立的临时 daemon，覆盖真实 HTTP/SSE、冒烟和模拟 GPU 检查。GitHub Actions 配置了 Node.js 18/22 单测，以及 Windows、Linux、macOS 上的回环集成。真实浏览器和显卡的 `live-check`、`gpu-hud-check`、`gpu-check:real` 和 `gpu-daemon-check` 在有相应环境的机器上单独运行。
 - SSE 客户端暂停读取，通过最多 2500 次本地状态变更验证积压超限后连接被移除，`sseClients` 归零
 
 ## 已知限制 / 下一轮

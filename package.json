@@ -8,6 +8,8 @@
   "exports": "./sdk/index.mjs",
   "scripts": {
     "daemon": "node server/daemon.mjs",
+    "test:unit": "node --test sdk/client.test.mjs sdk/diagnostics.test.mjs sdk/protocol.test.mjs sdk/run-client.test.mjs server/report-health.test.mjs server/run-leases.test.mjs server/state-timing.test.mjs dsh-plugin/test/apply.test.mjs dsh-plugin/test/bridge.test.mjs dsh-plugin/test/events.test.mjs",
+    "test:integration": "npm run startup-check && npm run api-check && npm run hardening-check && node server/tools/sdk-check.mjs && node server/tools/observability-check.mjs && node dsh-plugin/tools/live-check.mjs && npm run gpu-check && node server/tools/smoke-check.mjs",
     "smoke": "node server/tools/fake.mjs",
     "startup-check": "node server/tools/startup-check.mjs",
     "api-check": "node server/tools/api-check.mjs",

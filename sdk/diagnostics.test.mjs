@@ -23,13 +23,12 @@ test('counts and updates errors on every failure and rate-limits the sink', () =
 });
 
 test('the default SDK records rejection and drops without logging or rejecting the host', async t => {
-  const originalFetch = globalThis.fetch;
   const originalWarn = console.warn;
   const logs = [];
   console.warn = (...args) => logs.push(args);
-  globalThis.fetch = async () => new Response('sensitive response', { status: 400 });
-  t.after(() => { globalThis.fetch = originalFetch; console.warn = originalWarn; });
-  const hud = createHudClient();
+  const fetch = async () => new Response('sensitive response', { status: 400 });
+  t.after(() => { console.warn = originalWarn; });
+  const hud = createHudClient({ fetch });
   await hud.state('thinking');
   await hud.close();
   const stats = hud.getDiagnostics();

@@ -5,6 +5,7 @@
 
 import { HUD_STATE, MAX_TOKEN_INCREMENT } from '../sdk/protocol.mjs';
 import { createDiagnostics } from '../sdk/diagnostics.mjs';
+import { systemScheduler } from '../sdk/scheduler.mjs';
 import { decodeDshEvent, DshContractError } from './events.js';
 const WIDE_CHAR = 0x2e80;
 const DEFAULT_END_SETTLE_MS = 300;
@@ -28,6 +29,7 @@ export function createBridge({
   onContractMismatch,
   logger,
   debug = false,
+  scheduler = systemScheduler,
 } = {}) {
   if (!hud || typeof hud.state !== 'function' || typeof hud.tokens !== 'function') {
     throw new TypeError('createBridge requires a HUD client with state() and tokens()');
@@ -38,7 +40,7 @@ export function createBridge({
   // Only agents currently running are kept. A record lives from the first
   // running/stream signal until status idle or disposal.
   const agents = new Map();
-  const diagnostics = createDiagnostics({ component: 'dsh-bridge', logger, debug });
+  const diagnostics = createDiagnostics({ component: 'dsh-bridge', logger, debug, now: () => scheduler.now() });
   const reportedContracts = new Set();
   let hudState = HUD_STATE.IDLE;
   let finishPending = false;
@@ -94,12 +96,12 @@ export function createBridge({
   }
 
   function scheduleSettle() {
-    if (closed || settleTimer) return;
-    settleTimer = setTimeout(() => {
+    if (closed || settleTimer !== undefined) return;
+    settleTimer = scheduler.setTimeout(() => {
       settleTimer = undefined;
       refresh();
     }, settleMs);
-    if (typeof settleTimer.unref === 'function') settleTimer.unref();
+    settleTimer?.unref?.();
   }
 
   function ensure(id) {
@@ -222,8 +224,8 @@ export function createBridge({
   function close() {
     if (closed) return;
     closed = true;
-    if (settleTimer) {
-      clearTimeout(settleTimer);
+    if (settleTimer !== undefined) {
+      scheduler.clearTimeout(settleTimer);
       settleTimer = undefined;
     }
     if (hudState === HUD_STATE.THINKING || hudState === HUD_STATE.STREAMING) {

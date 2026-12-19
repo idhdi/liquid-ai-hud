@@ -31,11 +31,11 @@ function normalizeTimeout(value) {
   return Math.floor(value);
 }
 
-export function apply(ctx, config = {}) {
+export function apply(ctx, config = {}, { fetch, scheduler } = {}) {
   const options = config && typeof config === 'object' ? config : {};
   const { logger } = options;
   const debug = options.debug === true;
-  const diagnostics = createDiagnostics({ component: 'dsh-plugin', logger, debug });
+  const diagnostics = createDiagnostics({ component: 'dsh-plugin', logger, debug, now: scheduler && (() => scheduler.now()) });
 
   let baseUrl = DEFAULT_BASE_URL;
   if (options.baseUrl !== undefined) {
@@ -51,8 +51,8 @@ export function apply(ctx, config = {}) {
     else diagnostics.fail('invalid_timeout');
   }
 
-  const hud = createHudRunClient({ baseUrl, timeoutMs, debug, logger });
-  const bridge = createBridge({ hud, debug, logger });
+  const hud = createHudRunClient({ baseUrl, timeoutMs, debug, logger, fetch, scheduler });
+  const bridge = createBridge({ hud, debug, logger, scheduler });
   const offs = [];
 
   function register(event) {

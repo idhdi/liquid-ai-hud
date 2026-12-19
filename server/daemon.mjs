@@ -8,6 +8,7 @@
 import { createServer } from 'node:http';
 import { createGpuSampler } from './gpu.mjs';
 import { createReportHealth } from './report-health.mjs';
+import { legacyTimeout } from './state-timing.mjs';
 import { createRunLeases, runStatePriority } from './run-leases.mjs';
 import { HUD_STATE, REPORT_PATH, isReportId, validateReport } from '../sdk/protocol.mjs';
 
@@ -25,10 +26,6 @@ if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) {
 }
 
 // 状态机参数（毫秒）
-const IDLE_AFTER = 10_000;      // thinking 无活动 → idle
-const DONE_TO_IDLE = 2_500;     // done 保持 2.5s → idle
-const STALL_AFTER = 5_000;      // streaming 无 token → stalled
-const STALL_TO_IDLE = 30_000;   // stalled 持续过久 → idle（防永远卡住）
 const TPS_WINDOW = 3_000;       // tps 统计窗口
 const HEAT_TAU = 30_000;        // 热层 EMA 时间常数
 const TICK = 250;
@@ -195,29 +192,16 @@ function tick() {
   lastTickAt = t;
   st.heat += (target - st.heat) * (1 - Math.exp(-dt / HEAT_TAU));
 
-  let changed = false;
-  if (st.state === HUD_STATE.DONE && st.doneAt && t - st.doneAt > DONE_TO_IDLE) {
-    changed = setState(HUD_STATE.IDLE, 'done→idle') || changed;
+  const transition = legacyTimeout(st, t);
+  if (transition === 'stall') {
+    st.stalled = true;
+    log('stalled');
+  } else if (transition) {
+    const reason = transition === 'done-idle' ? 'done→idle'
+      : transition === 'stream-idle' ? 'stall timeout' : 'idle timeout';
+    setState(HUD_STATE.IDLE, reason);
   }
-  if (st.state === HUD_STATE.STREAMING && !st.stalled) {
-    const last = st.lastTokenAt || st.enteredAt;
-    if (t - last > STALL_AFTER) {
-      st.stalled = true;
-      log('stalled');
-      changed = true;
-    }
-  }
-  if (st.state === HUD_STATE.STREAMING && st.stalled) {
-    const last = st.lastTokenAt || st.enteredAt;
-    if (t - last > STALL_TO_IDLE) {
-      changed = setState(HUD_STATE.IDLE, 'stall timeout') || changed;
-    }
-  }
-  if (!st.stalled && st.state === HUD_STATE.THINKING && t - st.lastActivity > IDLE_AFTER) {
-    changed = setState(HUD_STATE.IDLE, 'idle timeout') || changed;
-  }
-
-  if (changed || t - lastBroadcastAt >= 1000) broadcast();
+  if (transition || t - lastBroadcastAt >= 1000) broadcast();
 }
 
 // ---- HTTP ----

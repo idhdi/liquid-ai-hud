@@ -1,7 +1,7 @@
 import { HUD_STATE, isTerminalState } from '../sdk/protocol.mjs';
+import { DONE_DISPLAY_MS } from './state-timing.mjs';
 
 export const RUN_LEASE_MS = 12_000;
-const DONE_DISPLAY_MS = 2_500;
 const HISTORY_MS = 120_000;
 const MAX_TRACKED_RUNS = 1024;
 const CLOCK_SKEW_MS = 2000;

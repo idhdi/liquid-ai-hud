@@ -25,6 +25,10 @@ const hud = createHudClient(); await hud.state('thinking');
 
 在仓库根目录运行 `npm run sdk-check` 和 `npm run lease-check` 复验。
 
+### 测试注入
+
+`createHudClient({ fetch, scheduler })` 可注入与内置 fetch 兼容的函数和调度器。调度器提供 `now()`、`setTimeout()`、`clearTimeout()`、`setInterval()` 和 `clearInterval()`。`now()` 返回毫秒时间戳。未传入时使用 Node 内置 fetch 与系统定时器。
+
 ### 诊断
 
 默认不输出日志。调用 `hud.getDiagnostics()` 可读取本客户端的计数和最后一次错误。计数区分 HTTP 成功、拒绝、超时、取消、丢弃的快照、合并的更新和忽略的输入。HTTP 成功表示收到 2xx，daemon 忽略的重复或乱序快照可在服务端健康数据中查看。

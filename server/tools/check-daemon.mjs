@@ -12,7 +12,7 @@ async function within(promise, ms, message) {
   ]);
 }
 
-export async function runChecks(suite) {
+export async function runChecks(suite, { preload } = {}) {
   const children = [];
   let port;
   let base;
@@ -21,7 +21,8 @@ export async function runChecks(suite) {
   let failed = false;
 
   function spawnDaemon(portValue = port, envOverrides = {}) {
-    const child = spawn(process.execPath, [daemonPath], {
+    const args = preload ? ['--import', preload, daemonPath] : [daemonPath];
+    const child = spawn(process.execPath, args, {
       env: { ...process.env, HUD_HOST: '127.0.0.1', HUD_PORT: String(portValue), HUD_GPU: 'off', ...envOverrides },
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
@@ -45,7 +46,7 @@ export async function runChecks(suite) {
     while (Date.now() < deadline) {
       if (daemon.spawnError) throw daemon.spawnError;
       if (daemon.child.exitCode !== null || daemon.child.signalCode !== null) break;
-      if (daemon.output.includes('listening on ' + base)) return;
+      if (daemon.output.includes('listening on ' + base)) return daemon;
       await delay(50);
     }
     throw new Error('daemon 未就绪\n' + daemon.output);
@@ -85,8 +86,8 @@ export async function runChecks(suite) {
   try {
     port = await pickDaemonPort();
     base = 'http://127.0.0.1:' + port;
-    await startDaemon();
-    await suite({ check, request, report, spawnDaemon, exitResult, port });
+    const daemon = await startDaemon();
+    await suite({ check, request, report, spawnDaemon, exitResult, port, daemonOutput: () => daemon.output });
   } catch (error) {
     failed = true;
     total++;

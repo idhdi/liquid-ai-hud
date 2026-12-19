@@ -9,5 +9,5 @@
     ".": "./index.mjs",
     "./protocol": "./protocol.mjs"
   },
-  "files": ["index.mjs", "protocol.mjs", "diagnostics.mjs", "LICENSE", "README.md"]
+  "files": ["index.mjs", "protocol.mjs", "diagnostics.mjs", "scheduler.mjs", "LICENSE", "README.md"]
 }

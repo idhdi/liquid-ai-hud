@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { createDiagnostics } from './diagnostics.mjs';
 import { HUD_STATE, REPORT_PATH, isHudState, isQueue, isRunSnapshot, isTerminalState, isTokenIncrement } from './protocol.mjs';
+import { systemScheduler } from './scheduler.mjs';
 
 const TOKEN_INTERVAL_MS = 100;
 const RENEW_INTERVAL_MS = 3000;
@@ -11,9 +12,11 @@ export function createHudClient({
   producerId = randomUUID(),
   debug = false,
   logger,
+  fetch: fetchReport = globalThis.fetch,
+  scheduler = systemScheduler,
 } = {}) {
   const diagnostics = createDiagnostics({
-    component: 'sdk', debug, logger,
+    component: 'sdk', debug, logger, now: () => scheduler.now(),
     keys: ['attempted', 'httpSuccess', 'dropped', 'rejected', 'timedOut', 'cancelled', 'coalesced', 'ignoredUpdates'],
   });
   let run;
@@ -32,15 +35,15 @@ export function createHudClient({
     inFlight = { job, controller };
     let timeout;
     try {
-      const report = { ...job.snapshot, sentAt: Date.now() };
+      const report = { ...job.snapshot, sentAt: scheduler.now() };
       if (!isRunSnapshot(report)) {
         diagnostics.count('dropped');
         diagnostics.fail('invalid_snapshot');
         return;
       }
       diagnostics.count('attempted');
-      timeout = setTimeout(() => controller.abort('timeout'), timeoutMs);
-      const response = await fetch(new URL(REPORT_PATH, baseUrl), {
+      timeout = scheduler.setTimeout(() => controller.abort('timeout'), timeoutMs);
+      const response = await fetchReport(new URL(REPORT_PATH, baseUrl), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(report),
@@ -62,7 +65,7 @@ export function createHudClient({
         diagnostics.fail('timeout');
       } else diagnostics.fail('transport');
     } finally {
-      clearTimeout(timeout);
+      scheduler.clearTimeout(timeout);
       inFlight = undefined;
       job.resolve();
       void dispatch();
@@ -74,7 +77,7 @@ export function createHudClient({
   }
 
   function publish(final = false) {
-    clearTimeout(tokenTimer);
+    scheduler.clearTimeout(tokenTimer);
     tokenTimer = undefined;
     if (pending) {
       diagnostics.count('coalesced');
@@ -93,7 +96,7 @@ export function createHudClient({
 
   function finish(state) {
     if (!run) return drained();
-    clearInterval(renewalTimer);
+    scheduler.clearInterval(renewalTimer);
     run.state = state;
     const completion = publish(true);
     run = undefined;
@@ -109,8 +112,8 @@ export function createHudClient({
     if (isTerminalState(value)) return finish(value);
     if (!run) {
       run = { runId: randomUUID(), state: value, tokensTotal: 0, seq: 0 };
-      renewalTimer = setInterval(() => { if (run) publish(); }, RENEW_INTERVAL_MS);
-      renewalTimer.unref();
+      renewalTimer = scheduler.setInterval(() => { if (run) publish(); }, RENEW_INTERVAL_MS);
+      renewalTimer?.unref?.();
     } else if (value === run.state) {
       return drained();
     } else {
@@ -127,9 +130,9 @@ export function createHudClient({
         return;
       }
       run.tokensTotal = Math.min(Number.MAX_SAFE_INTEGER, run.tokensTotal + count);
-      if (tokenTimer) return;
-      tokenTimer = setTimeout(() => publish(), TOKEN_INTERVAL_MS);
-      tokenTimer.unref();
+      if (tokenTimer !== undefined) return;
+      tokenTimer = scheduler.setTimeout(() => publish(), TOKEN_INTERVAL_MS);
+      tokenTimer?.unref?.();
     },
     queue(size) {
       if (closing || !isQueue(size)) {
