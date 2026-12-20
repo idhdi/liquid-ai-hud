@@ -153,7 +153,7 @@ npm.cmd run dsh-pack-check
 - 真实 Desktop 恢复默认值：点击两个 **恢复默认值** 并保存，界面显示默认值与 `已保存。`；真实 `cordis.patch.yml` 移除 HUD 条目，其 SHA-256 回到基线，`package.json`、`pnpm-lock.yaml`、`cordis.yml`、`pnpm-workspace.yaml` 也均与基线一致；HUD 条目仍 `enabled: true` / `active`。
 - 真实 Desktop 运行冒烟：恢复默认值后临时启动本仓库 HUD daemon（`HUD_GPU=off`，监听 `127.0.0.1:17861`），约 6 秒后 `/api/snapshot` 读到 `seq: 13`、`state: "thinking"`、`tokensTotal: 94`，确认改为 volatile 引用后的真实 Host 插件仍能接收当前会话事件并上报；随后停止 daemon，`17861` 无监听，真实 profile 未残留 HUD 配置。
 - 回归：`npm.cmd run dsh-check` 单元/接线测试 24/24（新增真实流错误顺序用例）、真实临时 daemon 集成 2/2；`npm.cmd run dsh-pack-check` 通过（tarball 10 个文件）；`node --check dsh-plugin/index.js`、`node --check dsh-plugin/client.js`、`git diff --check` 均通过。
-- 当时未单独目视配置页的英文界面与暗色主题；当日下午已在隔离 web profile 补充四组合目视，见下节。真实 Desktop 做的是页面 F5 重载，不是整个 Desktop 进程重启；完整进程重启后的持久化由隔离 web 服务重启验证。真实 Desktop 运行冒烟在恢复默认端口后完成；单位测试用两个本地 stub HTTP 服务验证了运行中从旧地址切换到新地址与旧 daemon 收到 `idle`。
+- 当时未单独目视配置页的英文界面与暗色主题；当日下午已在隔离 web profile 补充四组合目视，并在真实 Desktop 临时切换英文/深色目视后恢复，见下节。真实 Desktop 做的是页面 F5 重载，不是整个 Desktop 进程重启；完整进程重启后的持久化由隔离 web 服务重启验证。真实 Desktop 运行冒烟在恢复默认端口后完成；单位测试用两个本地 stub HTTP 服务验证了运行中从旧地址切换到新地址与旧 daemon 收到 `idle`。
 - 收尾：隔离 web 服务、无头 Chromium、临时 HUD daemon 均已停止；隔离 `DSH_HOME` 与截图/脚本临时目录已删除。真实 Desktop 窗口留在 HUD 配置页（默认值），除 HUD 行外未操作其他插件。
 
 ### Plugins 页与配置页多语言 / 主题目视验证（2026-12-20，issue #7）
@@ -163,15 +163,18 @@ npm.cmd run dsh-pack-check
 - Plugins 列表：中文显示「Liquid AI HUD 状态桥接」，英文显示 `Liquid AI HUD bridge`；两种语言下的描述分别为 locale 中的中文/英文文案，开关为开启。浅色与深色下插件图标都可见。
 - Plugins 详情：标题、描述、版本 `v0.1.0`、包名 `liquid-ai-hud-dsh`、README 回落标题 `Liquid AI HUD — DSH bridge` 均正确；组件行显示 `运行中` / `Running`、开关开启，并有 `配置` / `Configure` 控件；图标 `naturalWidth=128`、`naturalHeight=128` 且加载完成。页面文本中没有看到 HUD 条目的元数据或运行诊断。英文界面下 README 仍回落到包内唯一的中文 README，这是当前没有本地化 detail 文档的预期回落，不是标题/描述未翻译。
 - HUD 配置页：四种组合下都显示本地化的两个字段、默认值与约束提示；英文为 `HUD daemon address`、`Report timeout (ms)`、`Default: http://127.0.0.1:17861`、`Default: 1000`，中文对应文案一致。初始值 `http://127.0.0.1:17861` / `1000`，未修改时 `保存` / `Save` 禁用；深色下输入、提示和禁用按钮都清晰可读。本次只做目视，没有在英文/暗色下重复保存链路；保存、归一化、冲突与恢复默认已在中文亮色隔离 UI 和真实 Desktop 验证。
-- 未直接覆盖：真实 Desktop `desktop` profile 的英文界面与暗色主题仍需临时切换桌面语言/外观才能目视；本轮没有改动该 profile。上述结果证明插件 manifest、locale、图标和配置页在同版本 DSH Web UI 的四种组合下渲染正确，但不替代该真机步骤。
+- 真实 Desktop 补充（经用户批准临时切换并恢复）：在真实 `desktop` profile 的设置页把「中文 + 跟随系统」临时切为 `English + Dark`。Plugins 列表中 HUD 行显示 `Liquid AI HUD bridge`、英文描述、深色下可见的图标和开启的开关，HUD 行没有元数据或运行诊断（列表里其他插件的红色不兼容提示与本插件无关）。
+- 真实 Desktop HUD 详情：显示 `Liquid AI HUD bridge`、`v0.1.0`、`liquid-ai-hud-dsh`、英文描述和深色下可见的图标；README 回落到包内唯一的中文 README（预期）。组件区显示 `Components 1 total · 1 running`，组件行标题/描述/IDs 正确、状态 `Running`、开关开启；无障碍树中有 `Configure Liquid AI HUD bridge`，调用后成功进入配置页。
+- 真实 Desktop 配置页（英文、深色）：显示 `HUD daemon address` = `http://127.0.0.1:17861`、`Report timeout (ms)` = `1000` 及两条英文默认值/约束提示，初始 `Save` 禁用且清晰可读。未在英文/暗色下输入或保存，避免额外改动真实 profile；输入校验、保存、冲突与恢复默认仍由中文亮色真实 Desktop 与隔离 UI 覆盖。
+- 恢复与收尾：检查后把真实 Desktop 设置恢复为 `中文` + `跟随系统`（`跟随系统` 为选中状态，界面解析回浅色），关闭设置并回到原会话视图；未修改 HUD 配置（真实 profile 的 `cordis.patch.yml` 无 HUD 覆盖）或插件开关。原“真实 Desktop 英文/暗色未目视”的缺口至此关闭。
 
 ## 已知限制 / 尚未验证
 
 - `dsh-plugin/vendor/hud-client.mjs` 是 `sdk/index.mjs` 的随包副本；修改 SDK 后需要同步复制该文件，`dsh-plugin/test/vendor-sync.test.mjs` 会校验两者一致。
-- tarball 安装验证使用隔离 `DSH_HOME` 的全新 CLI profile，不是既有 `desktop` profile；Plugins 页渲染由 issue #7 跟踪。#8 已补多 agent 聚合、卸载/重新启用、真实流错误顺序、`disposed` 清理与 HMR linked-package 热重载验证；`agent/disposed` 繁忙分支在 `0.3.0-rc.1` 内置 `agent-loop` 下总在 `idle` 之后触发，只能由合成测试防御。
+- tarball 安装验证使用隔离 `DSH_HOME` 的全新 CLI profile，不是既有 `desktop` profile；Plugins 页渲染记录见 issue #7 与下方验证小节。#8 已补多 agent 聚合、卸载/重新启用、真实流错误顺序、`disposed` 清理与 HMR linked-package 热重载验证；`agent/disposed` 繁忙分支在 `0.3.0-rc.1` 内置 `agent-loop` 下总在 `idle` 之后触发，只能由合成测试防御。
 - `engines.dsh` 声明为 `^0.3.0-rc.1`；DSH 升级后 API 变化需重新检查。
-- Plugins 页在真实 `desktop` profile（中文、亮色）已目视：列表与详情页显示标题、描述和图标；列表开关为开启、详情组件为运行中，与 profile 的 `enabled`/`active` 一致；详情页显示 README 回落，无元数据诊断。隔离 web profile 又补看了中文/英文 × 浅色/深色四种组合；真实 Desktop 的英文与暗色主题尚未直接目视。
-- HUD 配置页在真实 `desktop` profile（中文、亮色）已目视默认值、说明、非法输入反馈、保存、重载读回与恢复默认值；隔离 web profile 补看了四种语言/主题组合的文案与布局，但未在英文/暗色下重做保存链路。真实 Desktop 页面重载与隔离 web 服务重启均已验证，整个 Desktop 进程重启未单独执行。
+- Plugins 页已在真实 `desktop` profile 目视中文/亮色与英文/深色：列表与详情页显示对应语言的标题、描述和图标；列表开关为开启、详情组件为运行中，与 profile 的 `enabled`/`active` 一致；详情页显示 README 回落，无 HUD 条目的元数据诊断。隔离 web profile 覆盖了中文/英文 × 浅色/深色四种组合。
+- HUD 配置页已在真实 `desktop` profile 目视中文/亮色下的默认值、说明、非法输入反馈、保存、重载读回与恢复默认值，以及英文/深色下的本地化标签、默认值、提示和禁用保存按钮；隔离 web profile 覆盖四种语言/主题组合的文案与布局。英文/暗色下未重做保存链路。真实 Desktop 页面重载与隔离 web 服务重启均已验证，整个 Desktop 进程重启未单独执行。
 - 端口隔离：真实 `desktop` profile 的 HUD 插件开启时会持续向默认 17861 上报当前会话事件。用隔离 profile 做 SSE 取证时应配置独立端口（本次分别使用 17862 和 17863），否则 daemon 会把真实会话与隔离 agent 的状态混在一起。
 - 配置页依赖 DSH `0.3.0-rc.1` 的 `plugins.row.config`、`configForms` 表单快照/`mutate` 契约与 `loader/volatile-update`；升级 DSH 后需要重新验证这些接口和已安装页面的实际渲染。
 - token 是显示用估计值（见上），不是 `usage` 或计费口径。
