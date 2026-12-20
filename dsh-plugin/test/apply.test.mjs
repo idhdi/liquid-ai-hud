@@ -49,6 +49,7 @@ test('apply wires DSH events through the SDK and cleans up on unload', async (t)
 
   apply(fake.ctx, { baseUrl: stub.baseUrl + '/ignored?x=1', timeoutMs: 500 });
   for (const event of EVENTS) assert.equal(fake.listenerCount(event), 1);
+  assert.equal(fake.listenerCount('loader/volatile-update'), 1);
   assert.equal(fake.effectFactories, 1);
 
   fake.emit('agent/status', { agent: AGENT, status: 'running' });
@@ -76,6 +77,7 @@ test('apply wires DSH events through the SDK and cleans up on unload', async (t)
 
   fake.dispose();
   for (const event of EVENTS) assert.equal(fake.listenerCount(event), 0);
+  assert.equal(fake.listenerCount('loader/volatile-update'), 0);
   const seen = stub.reports.length;
   fake.emit('agent/status', { agent: AGENT, status: 'running' });
   await delay(400);
@@ -98,6 +100,7 @@ test('unload during streaming reports idle and stops listening', async (t) => {
   fake.dispose();
   await waitFor(() => stub.reports.at(-1)?.state === 'idle');
   for (const event of EVENTS) assert.equal(fake.listenerCount(event), 0);
+  assert.equal(fake.listenerCount('loader/volatile-update'), 0);
 
   const seen = stub.reports.length;
   fake.emit('agent/status', { agent: AGENT, status: 'running' });
@@ -130,4 +133,47 @@ test('listeners never throw on malformed payloads', async (t) => {
   await delay(50);
   assert.deepEqual(stub.reports, []);
   fake.dispose();
+});
+
+test('volatile config updates retarget reporting without remounting', async (t) => {
+  const first = await startStub();
+  const second = await startStub();
+  t.after(() => first.close());
+  t.after(() => second.close());
+  const fake = createFakeCtx();
+
+  const baseUrl = {
+    value: first.baseUrl,
+    get() { return this.value; },
+  };
+  const timeoutMs = {
+    value: 500,
+    get() { return this.value; },
+  };
+  apply(fake.ctx, { baseUrl, timeoutMs });
+  assert.equal(fake.effectFactories, 1);
+  assert.equal(fake.listenerCount('loader/volatile-update'), 1);
+
+  fake.emit('agent/status', { agent: AGENT, status: 'running' });
+  await waitFor(() => first.reports.some((report) => report.state === 'thinking'));
+  assert.deepEqual(first.reports, [{ state: 'thinking' }]);
+
+  baseUrl.value = second.baseUrl + '/ignored?x=1';
+  timeoutMs.value = 750;
+  fake.emit('loader/volatile-update', [['baseUrl'], ['timeoutMs']]);
+
+  // Retiring the old client lets its daemon leave the active state at once.
+  await waitFor(() => first.reports.some((report) => report.state === 'idle'));
+  const firstCount = first.reports.length;
+
+  // The same bridge instance keeps running and now reports to the new origin.
+  fake.emit('agent/status', { agent: AGENT, status: 'idle' });
+  await waitFor(() => second.reports.some((report) => report.state === 'done'));
+  assert.deepEqual(second.reports, [{ state: 'done' }]);
+  assert.equal(first.reports.length, firstCount);
+  assert.equal(fake.effectFactories, 1);
+
+  fake.dispose();
+  for (const event of EVENTS) assert.equal(fake.listenerCount(event), 0);
+  assert.equal(fake.listenerCount('loader/volatile-update'), 0);
 });

@@ -1,6 +1,6 @@
 # Liquid AI HUD — DSH bridge
 
-这是一个 **Host-only 的 DSH 插件 bundle**，只观察 DeepSeek Harness 的 agent 事件，并沿用 `POST /api/report` 上报给本机 Liquid AI HUD daemon。它不写会话日志、不改 agent 决策、不做 UI。已在 DSH Desktop `0.3.0-rc.1` 的 `desktop` profile 中以本地目录安装并验证，见下方「真机验证」；SDK 客户端随包附带，可以独立打包安装。
+这是一个 DSH 插件 bundle：**桥接逻辑始终在 Host 侧**，只观察 DeepSeek Harness 的 agent 事件，并沿用 `POST /api/report` 上报给本机 Liquid AI HUD daemon，不写会话日志、不改 agent 决策。同包的浏览器端 `client.js` 只负责 **Plugins → Liquid AI HUD 状态桥接 → 配置** 页面，编辑该行的 `baseUrl` 与 `timeoutMs`。已在 DSH Desktop `0.3.0-rc.1` 的 `desktop` profile 中安装并验证，见下方「真机验证」与「Plugins 配置页验证」；SDK 客户端随包附带，可以独立打包安装。
 
 ## 安装
 
@@ -16,7 +16,7 @@
 npm.cmd pack ./dsh-plugin
 ```
 
-会生成 `liquid-ai-hud-dsh-<版本>.tgz`。把 `.tgz` 的绝对路径交给 DSH 的插件安装入口（**Plugins** 页或 `plugin_manager` 的 `install_bundle`）即可安装到 profile。`dsh-plugin/package.json` 的 `files` 已包含随包 SDK 客户端 `vendor/hud-client.mjs`；运行时不再读取仓库里的 `sdk/` 或任何 `../` 路径，也没有运行时 npm 依赖或安装脚本。
+会生成 `liquid-ai-hud-dsh-<版本>.tgz`。把 `.tgz` 的绝对路径交给 DSH 的插件安装入口（**Plugins** 页或 `plugin_manager` 的 `install_bundle`）即可安装到 profile。`dsh-plugin/package.json` 的 `files` 已包含 Host 入口、浏览器端 `client.js`、随包 SDK 客户端 `vendor/hud-client.mjs` 等运行时文件；运行时不再读取仓库里的 `sdk/` 或任何 `../` 路径，也没有运行时 npm 依赖或安装脚本。
 
 ## 行为
 
@@ -50,7 +50,10 @@ npm.cmd pack ./dsh-plugin
 
 - `Config` 会为缺省值填充默认值，并拒绝越界、非回环或带凭据的配置。
 - `apply` 仍保留运行时校验：绕过 schema 直接传入非法值时，会打印警告并回退默认值。
-- 本包是 Host-only，没有浏览器端一半；DSH `0.3.0-rc.1` 不会仅凭 Host `Config` 自动生成 Plugins 配置页。当前 `baseUrl` 与 `timeoutMs` 只能在 `cordis.patch.yml` 或 profile patch 中设置，使字段在 Plugins 页可看可改需要额外的客户端 slot 注册（`plugins.bundle.config` 或 `plugins.row.config`）；配置页 UI 由 #14 跟踪。
+- 两个字段都声明为 `.volatile()`：Loader 把它们解析成稳定引用，运行中修改会通过 `loader/volatile-update` 更新引用而不重新挂载插件。`apply` 每次从引用 `.get()` 当前值；配置变化时在同一个插件实例内更换底层 HUD 客户端，桥接状态与 token 计数保持连续。`baseUrl` 变化时会先让旧 daemon 退出活动状态；只改超时时不会向当前 daemon 发送多余的 `idle`。
+- 配置页由同包浏览器端 `client.js` 提供，注册到 `plugins.row.config`，key 为 `liquid-ai-hud-dsh#liquid-ai-hud-bridge`。在 **Plugins** 中打开 **Liquid AI HUD 状态桥接** 的组件行，点击 **配置** 即可编辑；表单通过 Plugins 页面提供的 `form`（来自 `configForms`）读取已接受的 `value`、`revision`、`writable`，并通过 `form.mutate(ops, expectedRevision)` 原子保存。
+- 配置页校验比 schema 更严格，避免写入“校验通过但实际不生效”的边界值：`baseUrl` 只接受 http(s) 回环**源**（`127.0.0.1`、`localhost` 或 `[::1]`，可带端口；不接受路径、查询、片段、凭据或端口 `0`），保存时归一到 `origin`；`timeoutMs` 接受 50–30000 的数字，小数保存时向下取整。非法输入会在字段下方显示原因并禁用保存；Host 拒绝或版本冲突时保留草稿并显示错误，可用 **放弃更改** 重新载入已接受的值。
+- 每个与默认值不同的字段旁会出现 **恢复默认值**。它会把默认值暂存到草稿，点击 **保存** 后生效；如果 Host 判断值与继承层相同，会移除 profile 中的覆盖条目。仍可直接在 `cordis.patch.yml` 或 profile patch 中手写配置，这些值走 schema 与 `apply` 的运行时校验。
 
 ## 沙盒验证（第 1 层）
 
@@ -70,8 +73,9 @@ node dsh-plugin/tools/live-check.mjs
 ```
 
 - `dsh-plugin/test/bridge.test.mjs`：用合成帧和假 HUD 客户端检查状态映射、token 估计、多 agent 聚合、`thinking` 心跳、异常与卸载清理。
-- `dsh-plugin/test/apply.test.mjs`：用假 Cordis context + 本地 stub HTTP 服务，验证事件注册、SDK 上报顺序和 cleanup。
-- `dsh-plugin/test/config.test.mjs`：验证 `Config` 的默认值、回环 URL 与超时范围校验，以及 `apply` 对直接传入非法值的运行时回退。
+- `dsh-plugin/test/apply.test.mjs`：用假 Cordis context + 本地 stub HTTP 服务，验证事件注册、SDK 上报顺序、`volatile` 配置变化后重指向新 daemon（旧 daemon 收到 `idle`）和 cleanup。
+- `dsh-plugin/test/config.test.mjs`：验证 `Config` 的 volatile 引用、默认值、回环 URL 与超时范围校验，以及 `apply` 对直接传入非法值（含 `NaN`）的运行时回退。
+- `dsh-plugin/test/client.test.mjs`：在 Node VM 中加载浏览器端 `client.js`，验证懒加载工厂 id、`plugins.row.config` 的注册/注销、中英文词条，以及 `baseUrl`/`timeoutMs` 校验、保存计划、默认值恢复和表单快照读取。
 - `dsh-plugin/test/vendor-sync.test.mjs`：校验随包副本 `vendor/hud-client.mjs` 与 `sdk/index.mjs` 一致，防止两边漂移。
 - `dsh-plugin/tools/live-check.mjs`：自启临时真实 daemon（随机回环端口），用假 context 注入合成事件，从真实 SSE `/events` 验证 `thinking → streaming → done`、`tokensTotal` 和卸载清理。
 
@@ -85,8 +89,8 @@ node dsh-plugin/tools/live-check.mjs
 npm.cmd run dsh-pack-check
 ```
 
-- `npm pack` 在临时目录生成插件 tarball，并确认 tarball 包含 `index.js`、`bridge.js`、`vendor/hud-client.mjs`、`cordis.patch.yml`、两个 locale、`icon.svg`、`README.md` 和 `package.json`。
-- 把 tarball 安装到一个全新的临时目录，用裸包名 `import('liquid-ai-hud-dsh')` 导入，检查 `Config({})` 的默认值，并在只提供 `on` / `effect` 的最小 Cordis 替身上调用 `apply`，确认注册了 4 个事件并返回 cleanup。
+- `npm pack` 在临时目录生成插件 tarball（当前 10 个文件），并确认 tarball 包含 `index.js`、`client.js`、`bridge.js`、`vendor/hud-client.mjs`、`cordis.patch.yml`、两个 locale、`icon.svg`、`README.md` 和 `package.json`。
+- 把 tarball 安装到一个全新的临时目录，用裸包名 `import('liquid-ai-hud-dsh')` 导入，检查 `Config({})` 的 volatile 默认引用和打包后的 `client.js` 能注册模块工厂，并在只提供 `on` / `effect` 的最小 Cordis 替身上调用 `apply`，确认注册了 4 个 agent 事件、`loader/volatile-update` 并返回 cleanup。
 - 探针目录会从仓库根的开发依赖拷贝 `@deepseek-ai/schemastery` 和 `@deepseek-ai/cosmokit`，模拟 DSH 运行时对 profile 插件的共享包解析；插件 tarball 自身不携带也不声明这两个运行时依赖。
 - 该检查不使用真实 DSH profile，也不启动 DSH。
 
@@ -103,7 +107,7 @@ npm.cmd run dsh-pack-check
 - 重新打包并安装到隔离 `DSH_HOME` 的全新 `hud-verify` profile；profile 的 `node_modules` 里只有 `liquid-ai-hud-dsh`，没有 `@deepseek-ai/schemastery`，DSH 的运行时解析直接为插件提供了它。
 - `dsh --profile hud-verify --dump-config-schema` 的输出中，`liquid-ai-hud-dsh` 条目为 `status: "schema"`、`id: liquid-ai-hud-bridge`；投影的 `baseUrl` 包含默认值和回环 URL `pattern`（`x-cordis.patternFlags: "u"`），`timeoutMs` 包含默认值、`minimum: 50`、`maximum: 30000` 和字段说明。
 - 该命令退出码为 1，来自 profile 中一条无关的既有诊断（`/60 config/skillsUrls/items` 的 transform 无法投影）；`liquid-ai-hud-dsh` 自身没有诊断。
-- 该验证只覆盖 schema 投影，不代表 Plugins 页有配置表单。DSH `0.3.0-rc.1` 的配置页由客户端 slot（`plugins.bundle.config` / `plugins.row.config`）提供；本包是 Host-only，没有这些注册。2026-12-20 在真实 `desktop` profile 的插件详情页也没有出现配置入口；配置页 UI 由 #14 跟踪。
+- 该次只验证了 schema 投影，当时插件仍是 Host-only，因此不能证明有配置表单；后续的浏览器端注册与配置页验证见下方「Plugins 配置页验证（2026-12-20，issue #14）」。
 - 本次验证只使用隔离 `DSH_HOME`，没有对真实 `desktop` profile 执行安装或修改操作。
 
 ## 真机验证（第 2 层，2026-12-19）
@@ -112,9 +116,9 @@ npm.cmd run dsh-pack-check
 - 真实事件：本会话和真实 subagent 的 `agent/assistant-stream` 都驱动了 daemon。subagent 纯文本输出期间，SSE 记录到 `thinking → streaming`，`tokensTotal` 从 599 增至 1255（+656）；本会话的工具调用同样触发 `streaming` 和 token 计数。
 - 完整收尾（本地时间 2026-12-19）：一轮结束后 SSE 在 13:43:08.275 收到 `done`，13:43:10.853 回到 `idle`，间隔约 2.58s，符合 daemon 的 2.5s `done → idle` 超时。
 - 心跳：真机长工具等待时曾观察到 daemon 的 10s `thinking` 超时把状态打回 `idle`；加入 5s 心跳并重新加载插件后，连续 13s 无事件仍保持 `thinking`（`since=13167ms`）且未再出现该超时。
-- 回归（2026-12-20）：`npm.cmd run dsh-check` 单元/接线测试 15/15、真实临时 daemon 集成 2/2。
+- 回归（2026-12-20）：`npm.cmd run dsh-check` 单元/接线测试 23/23、真实临时 daemon 集成 2/2。
 - 资源检查：manifest 导出、`locale/en.json`、`locale/zh.json`、`icon.svg`（1956 字节有效 SVG）均通过；从 profile 目录 `import('liquid-ai-hud-dsh')` 能解析到 `index.js` 的 `apply`。
-- 打包检查（2026-12-20）：`npm.cmd run dsh-pack-check` 通过；tarball 在全新临时目录安装后可裸包名导入并调用 `apply`，不依赖 `../sdk`。
+- 打包检查（2026-12-20）：`npm.cmd run dsh-pack-check` 通过；tarball 共 10 个文件，包含 `client.js`，在全新临时目录安装后可裸包名导入、验证 volatile 默认值、加载打包的客户端模块工厂并调用 `apply`，不依赖 `../sdk`。
 - 全新 profile 安装（2026-12-20）：tarball 已安装到隔离的 `DSH_HOME` / `hud-verify` profile 并验证导入、`apply` 与 `--dump-config`；真实 `desktop` profile 未被改动。
 
 ### 多 agent 聚合与卸载验证（2026-12-20，issue #8）
@@ -126,25 +130,44 @@ npm.cmd run dsh-pack-check
 - 重新启用：再次通过 `plugin_manager set_plugin` 启用同一插件，返回 `changed: true`、`application: applied`。条目恢复为 `enabled: true` / `fiberPhase: active`；约 2.4 秒内 SSE 恢复 `thinking → streaming`，`tokensTotal` 从 1362 增至 1453，确认监听器重新注册并恢复上报。
 - 尚未验证：`agent/error` 发生时从 `streaming` 降到 `thinking` 的真实流中断尚未复现；`agent/disposed` 的单独分支、修改源码触发的真正热重载也未单独验证。这些路径目前仍只有 `bridge.test.mjs` 的合成测试覆盖，issue #8 保持 open。
 
+### Plugins 配置页验证（2026-12-20，issue #14）
+
+- 实现：`baseUrl`、`timeoutMs` 改为 `.volatile()` 字段；`apply` 读取稳定引用的 `.get()`，监听 `loader/volatile-update` 并在同一插件实例内更换 HUD 客户端（`baseUrl` 变化时先向旧 daemon 发 `idle` 并关闭旧客户端）。`package.json` 增加 `./client` 导出、`files` 中的 `client.js` 与 `dsh.client`（`platform: web`）；`client.js` 向 `plugins.row.config` 注册 key `liquid-ai-hud-dsh#liquid-ai-hud-bridge`，用 `ctx.configForms` 的 slot `form` 读取快照并保存。
+- 隔离 UI 环境：DSH `0.3.0-rc.1`，`DSH_HOME` 指向工作区内临时目录，使用全新 `web` profile；从本分支重新 `npm pack` 的 tarball 安装（10 个文件）。`--dump-config-schema` 已投影出 `x-cordis.volatile: true`、`baseUrl` 默认值/pattern 与 `timeoutMs` 默认值/50–30000 范围；命令退出码 1 来自该默认 web profile 中其他条目的既有诊断，HUD 条目本身已有投影定义。该隔离 profile 无 API key/会话，只用于配置页 UI 与保存链路验证。
+- 隔离 UI 默认值：在 Plugins → **Liquid AI HUD 状态桥接** → **配置** 打开页面，显示 `http://127.0.0.1:17861`、`1000` 和两条默认值/约束说明；初始 **保存** 禁用。
+- 隔离 UI 非法输入：输入远端 `http://example.com:17861` 和超时 `10` 后，两个输入均标记 `aria-invalid=true`，字段下分别显示「仅支持本机回环地址：127.0.0.1、localhost 或 [::1]。」和「请输入 50 到 30000 之间的数字。」，**保存** 保持禁用，且隔离 profile 的 `cordis.patch.yml` 字节不变。
+- 隔离 UI 保存与归一化：输入 `http://127.0.0.1:17862/` 和 `2500.9` 保存后显示 `已保存。`，页面读回 `http://127.0.0.1:17862` 与 `2500`；隔离 `cordis.patch.yml` 新增 HUD 覆盖条目，值为归一化后的 `baseUrl: http://127.0.0.1:17862`、`timeoutMs: 2500`。重新打开页面、以及重启隔离 web 服务进程后再次打开，均读回保存值（另一次保存 `http://127.0.0.1:17863` / `1800`，重启后仍读回这两个值）。
+- 隔离 UI 提交失败：两个标签页同时打开配置页，B 先保存 `timeoutMs=2700`；A 的草稿仍为 `2600` 时点击保存，Host 因版本冲突拒绝。A 保留草稿并显示 `role=alert` 文案「Host 拒绝了这些值：可能被更高层配置覆盖、与更新的配置版本冲突，或未通过 Host 校验；草稿已保留。」，隔离 profile 中仍为 B 的 `2700`；点击 **放弃更改** 后恢复读回 `2700`。
+- 隔离 UI 恢复默认值：点击两个字段的 **恢复默认值** 并保存后，页面显示 `http://127.0.0.1:17861`、`1000` 和 `已保存。`，隔离 `cordis.patch.yml` 中 HUD 覆盖条目被移除，文件回到该次保存前的内容。
+- 真实 DSH Desktop（`desktop` profile，`0.3.0-rc.1`）：经用户确认后，对 `include:liquid-ai-hud-bridge` 调用 `plugin_manager set_plugin(enabled: true)` 触发一次重组，返回 `changed: false`、`application: applied`、`warnings: []`；`cordis_inspect` 的 `plugins.row.config` 中出现 `key: liquid-ai-hud-dsh#liquid-ai-hud-bridge`、`active: true` 的条目。在真实 Desktop 窗口（中文、亮色主题）打开 Plugins → HUD 详情，组件行出现 **配置** 控件；打开后显示标题、`liquid-ai-hud-bridge`、`liquid-ai-hud-dsh`、两个默认值及说明，布局与宿主 Plugins 表单一致。
+- 真实 Desktop 非法输入：输入 `http://example.com` 与 `10` 后，窗口无障碍树中出现同样的两条中文错误、字段 `aria-invalid`，**保存** 禁用；真实 `cordis.patch.yml` 的 SHA-256 与验证前一致且无 HUD 条目。
+- 真实 Desktop 保存与重载：输入 `http://localhost:17861` 与 `1800` 点击 **保存**，界面显示 `已保存。`；真实 `cordis.patch.yml` 新增 HUD 行 `config: { baseUrl: http://localhost:17861, timeoutMs: 1800 }`，`plugin_manager list_plugins` 中 HUD 条目仍为 `enabled: true` / `fiberPhase: active`。按 F5 重载 Desktop 页面并重新打开 Plugins → HUD → 配置，两个字段读回 `http://localhost:17861`、`1800`，并显示 **恢复默认值**。
+- 真实 Desktop 恢复默认值：点击两个 **恢复默认值** 并保存，界面显示默认值与 `已保存。`；真实 `cordis.patch.yml` 移除 HUD 条目，其 SHA-256 回到基线，`package.json`、`pnpm-lock.yaml`、`cordis.yml`、`pnpm-workspace.yaml` 也均与基线一致；HUD 条目仍 `enabled: true` / `active`。
+- 真实 Desktop 运行冒烟：恢复默认值后临时启动本仓库 HUD daemon（`HUD_GPU=off`，监听 `127.0.0.1:17861`），约 6 秒后 `/api/snapshot` 读到 `seq: 13`、`state: "thinking"`、`tokensTotal: 94`，确认改为 volatile 引用后的真实 Host 插件仍能接收当前会话事件并上报；随后停止 daemon，`17861` 无监听，真实 profile 未残留 HUD 配置。
+- 回归：`npm.cmd run dsh-check` 单元/接线测试 23/23、真实临时 daemon 集成 2/2；`npm.cmd run dsh-pack-check` 通过（tarball 10 个文件）；`node --check dsh-plugin/index.js`、`node --check dsh-plugin/client.js`、`git diff --check` 均通过。
+- 未单独目视：配置页的英文界面与暗色主题。真实 Desktop 做的是页面 F5 重载，不是整个 Desktop 进程重启；完整进程重启后的持久化由隔离 web 服务重启验证。真实 Desktop 运行冒烟在恢复默认端口后完成；单位测试用两个本地 stub HTTP 服务验证了运行中从旧地址切换到新地址与旧 daemon 收到 `idle`。
+- 收尾：隔离 web 服务、无头 Chromium、临时 HUD daemon 均已停止；隔离 `DSH_HOME` 与截图/脚本临时目录已删除。真实 Desktop 窗口留在 HUD 配置页（默认值），除 HUD 行外未操作其他插件。
+
 ## 已知限制 / 尚未验证
 
 - `dsh-plugin/vendor/hud-client.mjs` 是 `sdk/index.mjs` 的随包副本；修改 SDK 后需要同步复制该文件，`dsh-plugin/test/vendor-sync.test.mjs` 会校验两者一致。
 - tarball 安装验证使用隔离 `DSH_HOME` 的全新 CLI profile，不是既有 `desktop` profile；Plugins 页渲染由 issue #7 跟踪；#8 已补多 agent 聚合、卸载清理与重新启用验证，`agent/error`、`agent/disposed` 单分支与源码热重载仍未覆盖。
 - `engines.dsh` 声明为 `^0.3.0-rc.1`；DSH 升级后 API 变化需重新检查。
 - Plugins 页（2026-12-20，真实 `desktop` profile，亮色主题、中文界面）已目视：列表与详情页显示标题、描述和图标；列表开关为开启、详情组件为运行中，与 profile 的 `enabled`/`active` 一致；详情页显示 README 回落，无元数据诊断。英文界面和暗色主题尚未目视验证。
-- DSH `0.3.0-rc.1` 不会仅凭 Host `Config` 自动生成配置页；本包没有客户端配置页，当前无法在 Plugins 页查看或编辑 `baseUrl`/`timeoutMs`，也没有 UI 非法值反馈。`--dump-config-schema` 只能证明 schema 可投影；配置页 UI 由 #14 跟踪。
+- HUD 配置页（2026-12-20，真实 `desktop` profile，中文、亮色主题）已目视默认值、说明、非法输入反馈、保存、重载读回与恢复默认值；英文界面与暗色主题尚未单独目视。真实 Desktop 页面重载与隔离 web 服务重启均已验证，整个 Desktop 进程重启未单独执行。
+- 配置页依赖 DSH `0.3.0-rc.1` 的 `plugins.row.config`、`configForms` 表单快照/`mutate` 契约与 `loader/volatile-update`；升级 DSH 后需要重新验证这些接口和已安装页面的实际渲染。
 - token 是显示用估计值（见上），不是 `usage` 或计费口径。
 
 ### 配置 schema 校验边界与风险（2026-12-20）
 
 当前配置在默认值下工作正常；以下是已知的 schema / 运行时差异，遇到时需要按实际行为判断：
 
-- `timeoutMs` 的 schema 会接受 `NaN`：Schemastery 只用上下界比较数字，`NaN` 会通过校验；`apply` 在运行时用 `Number.isFinite` 拒绝它，打印警告并回退到 `1000`。当前单测没有覆盖 `NaN`。
+- `timeoutMs` 的 schema 仍会接受 `NaN`：Schemastery 只用上下界比较数字，`NaN` 会通过校验；配置页输入 `NaN` 会被客户端校验拒绝并提示，`apply` 在运行时用 `Number.isFinite` 拒绝它，打印警告并回退到 `1000`。`config.test.mjs` 已覆盖这一 schema/运行时差异。
 - `baseUrl` 的 schema 允许路径、查询、片段和 `:0` 端口，但 `apply` 只保留 `origin`：
   - `http://127.0.0.1:17861/hud` 会通过校验，实际上报仍发到 `http://127.0.0.1:17861/api/report`，`/hud` 被静默丢弃；这是当前预期行为，已有测试覆盖。
-  - `:0` 是保留端口；配置后所有上报都会静默失败，但配置页不会提示。
-- schema 的默认值与 `apply` 的回退默认值是两处独立硬编码；运行时 Schemastery 由 DSH 提供，测试依赖解析到 `3.20.1`。修改默认值或升级 DSH 时，需要同时核对两处默认值和测试版本。
-- 当前没有配置页 UI：DSH 仅凭 Host `Config` 不会自动生成 Plugins 配置页，本包也没有注册客户端配置 slot。因此 `baseUrl`/`timeoutMs` 只能在 `cordis.patch.yml` 或 profile patch 中修改，`--dump-config-schema` 只验证 schema 投影。
-- 配置页 UI 已拆到 #14；issue #9 已调整为只覆盖 Config schema 与运行时校验。
+  - `:0` 是保留端口；直接写入原始配置时所有上报仍会静默失败。配置页现在会拦截 `:0`、路径、查询、片段和凭据并显示明确提示，因此通过 UI 不会保存这些值。
+- 默认值与校验现在有三处独立实现：Host `Config` schema、`apply` 的回退与归一化、浏览器端 `client.js` 的表单校验/默认值。三者当前保持相同的默认值，但 UI 有意更严格（例如拒绝路径和 `:0`）。修改默认值、范围或允许的 URL 形状时需要同步更新三处与相关测试；运行时 Schemastery 由 DSH 提供，Host 测试依赖解析到 `3.20.1`。
+- 配置页的保存走 `configForms`/配置编辑器；绕过 UI 直接写入原始配置时仍按 schema 与 `apply` 行为处理。`--dump-config-schema` 只验证 schema 投影，不能替代已安装页面上的真实渲染与保存验证。
+- issue #9 只覆盖 Config schema 与运行时校验；配置页 UI 的实现与真机验收记录见 #14 和上方验证小节。
 
 这些差异不会让插件崩溃，也不会向远端发送遥测；影响主要出现在绕过 schema、或提交上述边界值时出现“校验通过但实际不采用/不生效”。

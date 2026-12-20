@@ -6,13 +6,16 @@ import { createFakeCtx } from '../tools/fake-ctx.mjs';
 const DEFAULT_BASE_URL = 'http://127.0.0.1:17861';
 const DEFAULT_TIMEOUT_MS = 1000;
 
-test('Config is a native DSH schema with the historical defaults', () => {
+test('Config is a native DSH schema with live fields and the historical defaults', () => {
   assert.equal(Reflect.get(Config, Symbol.for('schemastery')), true);
-  assert.deepEqual(Config({}), { baseUrl: DEFAULT_BASE_URL, timeoutMs: DEFAULT_TIMEOUT_MS });
-  assert.deepEqual(
-    Config({ baseUrl: null, timeoutMs: undefined }),
-    { baseUrl: DEFAULT_BASE_URL, timeoutMs: DEFAULT_TIMEOUT_MS },
-  );
+  const parsed = Config({});
+  assert.equal(typeof parsed.baseUrl.get, 'function');
+  assert.equal(typeof parsed.timeoutMs.get, 'function');
+  assert.equal(parsed.baseUrl.get(), DEFAULT_BASE_URL);
+  assert.equal(parsed.timeoutMs.get(), DEFAULT_TIMEOUT_MS);
+  const defaulted = Config({ baseUrl: null, timeoutMs: undefined });
+  assert.equal(defaulted.baseUrl.get(), DEFAULT_BASE_URL);
+  assert.equal(defaulted.timeoutMs.get(), DEFAULT_TIMEOUT_MS);
 });
 
 test('Config accepts http(s) loopback URLs and the timeout range', () => {
@@ -24,12 +27,12 @@ test('Config accepts http(s) loopback URLs and the timeout range', () => {
     'http://[::1]:17861',
     'HTTP://127.0.0.1',
   ]) {
-    assert.equal(Config({ baseUrl }).baseUrl, baseUrl);
+    assert.equal(Config({ baseUrl }).baseUrl.get(), baseUrl);
   }
 
-  assert.equal(Config({ timeoutMs: 50 }).timeoutMs, 50);
-  assert.equal(Config({ timeoutMs: 30_000 }).timeoutMs, 30_000);
-  assert.equal(Config({ timeoutMs: 125.5 }).timeoutMs, 125.5);
+  assert.equal(Config({ timeoutMs: 50 }).timeoutMs.get(), 50);
+  assert.equal(Config({ timeoutMs: 30_000 }).timeoutMs.get(), 30_000);
+  assert.equal(Config({ timeoutMs: 125.5 }).timeoutMs.get(), 125.5);
 });
 
 test('Config rejects remote, non-http(s), credentialed, and out-of-range values', () => {
@@ -67,4 +70,24 @@ test('apply keeps runtime validation and fallback for programmatic config', () =
   assert.equal(warnings.length, 2);
   assert.match(warnings[0], /baseUrl must be/);
   assert.match(warnings[1], /timeoutMs must be/);
+});
+
+test('schema accepts NaN timeout while apply keeps the runtime fallback', () => {
+  const parsed = Config({ timeoutMs: Number.NaN });
+  assert.ok(Number.isNaN(parsed.timeoutMs.get()));
+
+  const fake = createFakeCtx();
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (message) => warnings.push(String(message));
+  try {
+    apply(fake.ctx, { timeoutMs: Number.NaN });
+    assert.equal(fake.listenerCount('agent/status'), 1);
+    fake.dispose();
+  } finally {
+    console.warn = originalWarn;
+  }
+
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /timeoutMs must be/);
 });
