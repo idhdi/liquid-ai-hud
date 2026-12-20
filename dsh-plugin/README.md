@@ -1,6 +1,22 @@
 # Liquid AI HUD — DSH bridge
 
-这是一个 **Host-only 的 DSH 插件 bundle**，只观察 DeepSeek Harness 的 agent 事件，并沿用 `POST /api/report` 上报给本机 Liquid AI HUD daemon。它不写会话日志、不改 agent 决策、不做 UI。已在 DSH Desktop `0.3.0-rc.1` 的 `desktop` profile 中安装并验证，见下方「真机验证」。
+这是一个 **Host-only 的 DSH 插件 bundle**，只观察 DeepSeek Harness 的 agent 事件，并沿用 `POST /api/report` 上报给本机 Liquid AI HUD daemon。它不写会话日志、不改 agent 决策、不做 UI。已在 DSH Desktop `0.3.0-rc.1` 的 `desktop` profile 中以本地目录安装并验证，见下方「真机验证」；SDK 客户端随包附带，可以独立打包安装。
+
+## 安装
+
+### 本地目录（开发 / 当前真机验证方式）
+
+在 DSH Desktop 的 **Plugins** 页添加 `dsh-plugin/` 的绝对路径，或通过 `plugin_manager` 的 `install_bundle` 传入该目录。目录安装会链接检出目录。
+
+### 独立 tarball
+
+在仓库根目录：
+
+```powershell
+npm.cmd pack ./dsh-plugin
+```
+
+会生成 `liquid-ai-hud-dsh-<版本>.tgz`。把 `.tgz` 的绝对路径交给 DSH 的插件安装入口（**Plugins** 页或 `plugin_manager` 的 `install_bundle`）即可安装到 profile。`dsh-plugin/package.json` 的 `files` 已包含随包 SDK 客户端 `vendor/hud-client.mjs`；运行时不再读取仓库里的 `sdk/` 或任何 `../` 路径，也没有运行时 npm 依赖或安装脚本。
 
 ## 行为
 
@@ -51,9 +67,30 @@ node dsh-plugin/tools/live-check.mjs
 
 - `dsh-plugin/test/bridge.test.mjs`：用合成帧和假 HUD 客户端检查状态映射、token 估计、多 agent 聚合、`thinking` 心跳、异常与卸载清理。
 - `dsh-plugin/test/apply.test.mjs`：用假 Cordis context + 本地 stub HTTP 服务，验证事件注册、SDK 上报顺序和 cleanup。
+- `dsh-plugin/test/vendor-sync.test.mjs`：校验随包副本 `vendor/hud-client.mjs` 与 `sdk/index.mjs` 一致，防止两边漂移。
 - `dsh-plugin/tools/live-check.mjs`：自启临时真实 daemon（随机回环端口），用假 context 注入合成事件，从真实 SSE `/events` 验证 `thinking → streaming → done`、`tokensTotal` 和卸载清理。
 
 这三层都不安装到 DSH profile，也不会读写真实会话。
+
+## 打包验证（第 1 层）
+
+在仓库根目录：
+
+```powershell
+npm.cmd run dsh-pack-check
+```
+
+- `npm pack` 在临时目录生成插件 tarball，并确认 tarball 包含 `index.js`、`bridge.js`、`vendor/hud-client.mjs`、`cordis.patch.yml`、两个 locale、`icon.svg`、`README.md` 和 `package.json`。
+- 把 tarball 安装到一个全新的临时目录，用裸包名 `import('liquid-ai-hud-dsh')` 导入，并在只提供 `on` / `effect` 的最小 Cordis 替身上调用 `apply`，确认注册了 4 个事件并返回 cleanup。
+- 该检查不使用真实 DSH profile，也不启动 DSH。
+
+## 全新 DSH profile 打包安装验证（2026-12-20）
+
+- 环境：DSH `0.3.0-rc.1`，使用隔离的临时 `DSH_HOME` 和全新 profile `hud-verify`；没有使用或修改 `desktop` profile。
+- 执行 `dsh plugin --profile hud-verify add --offline --ignore-scripts <tarball>`，pnpm `11.28.5` 安装成功。profile 清单的 `dependencies` 记录了 `liquid-ai-hud-dsh` 的 tarball spec，`dsh.profile.bundles` 包含 `liquid-ai-hud-dsh`。
+- 在 profile 目录用 Node `24.22.3` 执行 `import('liquid-ai-hud-dsh')`，解析到该 profile 的 `node_modules/liquid-ai-hud-dsh/index.js`；`apply` 注册了 4 个事件监听器并返回 cleanup 函数。
+- `dsh --profile hud-verify --dump-config` 的输出包含 `# == liquid-ai-hud-dsh`、`id: liquid-ai-hud-bridge` 和 `name: liquid-ai-hud-dsh`，确认 DSH 能组合该 bundle 行。
+- 验证后清理了临时 profile 和验证产生的 pnpm 缓存；真实 `desktop` profile 的 `package.json`、`pnpm-lock.yaml`、`cordis.patch.yml`、`cordis.yml`、`pnpm-workspace.yaml` 的 SHA-256 在验证前后一致。
 
 ## 真机验证（第 2 层，2026-12-19）
 
@@ -63,10 +100,13 @@ node dsh-plugin/tools/live-check.mjs
 - 心跳：真机长工具等待时曾观察到 daemon 的 10s `thinking` 超时把状态打回 `idle`；加入 5s 心跳并热重载插件后，连续 13s 无事件仍保持 `thinking`（`since=13167ms`）且未再出现该超时。
 - 回归：`npm.cmd run dsh-check` 单元/接线测试 10/10、真实临时 daemon 集成 2/2。
 - 资源检查：manifest 导出、`locale/en.json`、`locale/zh.json`、`icon.svg`（1956 字节有效 SVG）均通过；从 profile 目录 `import('liquid-ai-hud-dsh')` 能解析到 `index.js` 的 `apply`。
+- 打包检查（2026-12-20）：`npm.cmd run dsh-pack-check` 通过；tarball 在全新临时目录安装后可裸包名导入并调用 `apply`，不依赖 `../sdk`。
+- 全新 profile 安装（2026-12-20）：tarball 已安装到隔离的 `DSH_HOME` / `hud-verify` profile 并验证导入、`apply` 与 `--dump-config`；真实 `desktop` profile 未被改动。
 
 ## 已知限制 / 尚未验证
 
-- 目前 `index.js` 从 `../sdk/index.mjs` 引入客户端，供本地目录链接安装使用。发布/打包成独立 npm 包前，需要把 SDK 作为依赖打包或随包附带。
+- `dsh-plugin/vendor/hud-client.mjs` 是 `sdk/index.mjs` 的随包副本；修改 SDK 后需要同步复制该文件，`dsh-plugin/test/vendor-sync.test.mjs` 会校验两者一致。
+- tarball 安装验证使用隔离 `DSH_HOME` 的全新 CLI profile，不是既有 `desktop` profile；Plugins 页渲染与多 agent 真机场景分别由 issue #7、#8 跟踪。
 - `engines.dsh` 声明为 `^0.3.0-rc.1`；DSH 升级后 API 变化需重新检查。
 - Plugins 页里的标题、描述和图标渲染没有浏览器控制，尚未目视验证。
 - token 是显示用估计值（见上），不是 `usage` 或计费口径。

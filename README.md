@@ -31,6 +31,7 @@ daemon 支持 **Node.js 18 及以上**。工具与检查脚本统一要求 **Nod
 | api-check | 自启临时 daemon，验证 /api/report 的 body 校验（非对象 400） |
 | hardening-check | 自启临时 daemon，验证 413、SSE 断开清理与异常后存活 |
 | dsh-check | DSH 插件的事件映射/接线测试，以及真实临时 daemon 集成（不需要 DSH profile） |
+| dsh-pack-check | 打包 dsh-plugin 并安装到全新临时目录，验证独立包可导入并调用 `apply` |
 | gpu-check | GPU 模拟测试，无需显卡 |
 | gpu-check:real | 额外调用本机 nvidia-smi |
 | gpu-daemon-check | 自启临时 daemon，验证 GPU 自动采集与关闭模式，需 nvidia-smi |
@@ -75,7 +76,7 @@ lab/index.html?live=1&daemon=http://127.0.0.1:17861
 
 GPU 采集默认 `HUD_GPU=auto`（有独显就采，没有就静默关掉）；推理跑在云端或只想用 780M 时设 `HUD_GPU=off`，温度回落到上报值。
 
-DSH Desktop 可以安装 `dsh-plugin/`（Host-only 插件，订阅 agent 事件并通过 `/api/report` 上报）；安装、映射规则与真机验证记录见 [dsh-plugin/README.md](dsh-plugin/README.md)。
+DSH Desktop 可以安装 `dsh-plugin/`（Host-only 插件，订阅 agent 事件并通过 `/api/report` 上报；SDK 客户端已随包附带，可用 `npm pack ./dsh-plugin` 独立打包）；安装、映射规则与真机验证记录见 [dsh-plugin/README.md](dsh-plugin/README.md)。
 
 ### URL 参数
 
