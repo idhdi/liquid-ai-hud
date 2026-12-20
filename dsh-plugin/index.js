@@ -14,12 +14,14 @@ export const Config = Schema.object({
   baseUrl: Schema.string()
     .default(DEFAULT_BASE_URL)
     .pattern(BASE_URL_PATTERN)
-    .description('HUD daemon origin; only http(s) loopback hosts are accepted.'),
+    .description('HUD daemon origin; only http(s) loopback hosts are accepted.')
+    .volatile(),
   timeoutMs: Schema.number()
     .default(DEFAULT_TIMEOUT_MS)
     .min(50)
     .max(30_000)
-    .description('Per-report timeout in milliseconds (50-30000).'),
+    .description('Per-report timeout in milliseconds (50-30000).')
+    .volatile(),
 });
 
 // Only a local HUD daemon is supported: this keeps state/count telemetry from
@@ -44,29 +46,63 @@ function normalizeTimeout(value) {
   return Math.floor(value);
 }
 
-export function apply(ctx, config = {}) {
+// Loader passes a stable Volatile<T> reference for each .volatile() field;
+// programmatic callers and unit tests may still pass plain values.
+function readConfigValue(value) {
+  if (value && typeof value === 'object' && typeof value.get === 'function') {
+    try {
+      return value.get();
+    } catch {
+      return undefined;
+    }
+  }
+  return value;
+}
+
+function resolveOptions(config) {
   const options = config && typeof config === 'object' ? config : {};
 
   let baseUrl = DEFAULT_BASE_URL;
-  if (options.baseUrl !== undefined) {
-    const normalized = normalizeBaseUrl(options.baseUrl);
+  const rawBaseUrl = readConfigValue(options.baseUrl);
+  if (rawBaseUrl !== undefined) {
+    const normalized = normalizeBaseUrl(rawBaseUrl);
     if (normalized) baseUrl = normalized;
     else console.warn(`[liquid-ai-hud] baseUrl must be an http(s) loopback origin; using ${DEFAULT_BASE_URL}`);
   }
 
   let timeoutMs = DEFAULT_TIMEOUT_MS;
-  if (options.timeoutMs !== undefined) {
-    const normalized = normalizeTimeout(options.timeoutMs);
+  const rawTimeoutMs = readConfigValue(options.timeoutMs);
+  if (rawTimeoutMs !== undefined) {
+    const normalized = normalizeTimeout(rawTimeoutMs);
     if (normalized !== null) timeoutMs = normalized;
     else console.warn(`[liquid-ai-hud] timeoutMs must be a number in [50, 30000]; using ${DEFAULT_TIMEOUT_MS}`);
   }
 
-  const hud = createHudClient({ baseUrl, timeoutMs });
-  const bridge = createBridge({ hud });
+  return { baseUrl, timeoutMs };
+}
+
+export function apply(ctx, config = {}) {
+  let settings = resolveOptions(config);
+  let hud = createHudClient(settings);
+  // The bridge keeps one facade while a volatile config change replaces the
+  // underlying client, so the run's in-flight state and token accounting stay
+  // intact without remounting the Host plugin.
+  const hudFacade = {
+    state: (...args) => hud.state(...args),
+    tokens: (...args) => hud.tokens(...args),
+    done: (...args) => hud.done(...args),
+    close: (...args) => hud.close(...args),
+  };
+  const bridge = createBridge({ hud: hudFacade });
   const offs = [];
 
+  function listen(event, listener) {
+    const off = ctx.on(event, listener);
+    if (typeof off === 'function') offs.push(off);
+  }
+
   function register(event) {
-    const off = ctx.on(event, (payload) => {
+    listen(event, (payload) => {
       try {
         bridge.handle(event, payload);
       } catch {
@@ -74,7 +110,27 @@ export function apply(ctx, config = {}) {
         // listener must never throw into DSH's dispatch either way.
       }
     });
-    if (typeof off === 'function') offs.push(off);
+  }
+
+  function reconfigure() {
+    try {
+      const next = resolveOptions(config);
+      if (next.baseUrl === settings.baseUrl && next.timeoutMs === settings.timeoutMs) return;
+      const previous = hud;
+      const baseUrlChanged = next.baseUrl !== settings.baseUrl;
+      hud = createHudClient(next);
+      settings = next;
+      if (baseUrlChanged) {
+        // The new client now owns reports; let the old daemon leave its active
+        // state immediately instead of waiting for its own timeout.
+        void Promise.resolve(previous.state('idle')).then(() => previous.close(), () => previous.close());
+      } else {
+        // Same daemon: close only flushes already-counted tokens to it.
+        void previous.close();
+      }
+    } catch {
+      // A telemetry reconfiguration must never escape into DSH's dispatch.
+    }
   }
 
   function cleanup() {
@@ -92,6 +148,7 @@ export function apply(ctx, config = {}) {
   try {
     ctx.effect(() => {
       for (const event of EVENTS) register(event);
+      listen('loader/volatile-update', reconfigure);
       return cleanup;
     }, 'liquid-ai-hud: report DSH activity');
   } catch (error) {
