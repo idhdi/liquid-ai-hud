@@ -1,12 +1,26 @@
 // DSH Host-only observer: forwards agent activity to a local Liquid AI HUD
 // daemon. It never writes session events and never changes agent decisions.
+import Schema from '@deepseek-ai/schemastery';
 import { createHudClient } from './vendor/hud-client.mjs';
 import { createBridge } from './bridge.js';
 
 const DEFAULT_BASE_URL = 'http://127.0.0.1:17861';
 const DEFAULT_TIMEOUT_MS = 1000;
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
+const BASE_URL_PATTERN = /^[Hh][Tt][Tt][Pp][Ss]?:\/\/(?:127\.0\.0\.1|[Ll][Oo][Cc][Aa][Ll][Hh][Oo][Ss][Tt]|\[::1\])(?::(?:0|[1-9]\d{0,3}|[1-5]\d{4}|6[0-4]\d{3}|65[0-4]\d{2}|655[0-2]\d|6553[0-5]))?(?:[/?#].*)?$/u;
 const EVENTS = ['agent/status', 'agent/assistant-stream', 'agent/error', 'agent/disposed'];
+
+export const Config = Schema.object({
+  baseUrl: Schema.string()
+    .default(DEFAULT_BASE_URL)
+    .pattern(BASE_URL_PATTERN)
+    .description('HUD daemon origin; only http(s) loopback hosts are accepted.'),
+  timeoutMs: Schema.number()
+    .default(DEFAULT_TIMEOUT_MS)
+    .min(50)
+    .max(30_000)
+    .description('Per-report timeout in milliseconds (50-30000).'),
+});
 
 // Only a local HUD daemon is supported: this keeps state/count telemetry from
 // ever being sent to a remote host, even through a misconfigured patch.

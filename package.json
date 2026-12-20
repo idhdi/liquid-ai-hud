@@ -23,5 +23,8 @@
     "shot": "node tools/shot.mjs",
     "probe": "node tools/probe.mjs",
     "spike-check": "node spike/tools/check.mjs"
+  },
+  "devDependencies": {
+    "@deepseek-ai/schemastery": "~3.20.0"
   }
 }

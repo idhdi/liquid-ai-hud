@@ -41,16 +41,19 @@ npm.cmd pack ./dsh-plugin
 
 ## 配置
 
-`cordis.patch.yml` 中：
+插件导出 `Config`（Schemastery），供 DSH 在激活前校验，也用于配置页的字段展示。字段与默认值：
 
 | 字段 | 默认 | 说明 |
 | --- | --- | --- |
-| `baseUrl` | `http://127.0.0.1:17861` | 只接受 http(s) 回环地址；带用户名/密码会被拒绝。非法值会打一条警告并回退默认地址 |
-| `timeoutMs` | `1000` | 单次上报超时，范围 50–30000ms |
+| `baseUrl` | `http://127.0.0.1:17861` | 只接受 http(s) 回环源：`127.0.0.1`、`localhost` 或 `[::1]`，可带 0–65535 端口以及路径/查询/片段；带用户名/密码或非回环主机会被拒绝。`apply` 会归一到 `origin`。 |
+| `timeoutMs` | `1000` | 单次上报超时，必须是 50–30000 的数字；`apply` 会向下取整。 |
 
-插件本身没有声明 `Config` schema，只在 `apply` 里校验这两个字段。
+- `Config` 会为缺省值填充默认值，并拒绝越界、非回环或带凭据的配置。
+- `apply` 仍保留运行时校验：绕过 schema 直接传入非法值时，会打印警告并回退默认值。
 
 ## 沙盒验证（第 1 层）
+
+首次运行前先在仓库根目录执行 `npm.cmd install`，安装测试用的 devDependency `@deepseek-ai/schemastery`。插件包本身不声明这个运行时依赖；DSH 会把自带的 Schemastery 提供给 profile 插件。
 
 在仓库根目录：
 
@@ -67,6 +70,7 @@ node dsh-plugin/tools/live-check.mjs
 
 - `dsh-plugin/test/bridge.test.mjs`：用合成帧和假 HUD 客户端检查状态映射、token 估计、多 agent 聚合、`thinking` 心跳、异常与卸载清理。
 - `dsh-plugin/test/apply.test.mjs`：用假 Cordis context + 本地 stub HTTP 服务，验证事件注册、SDK 上报顺序和 cleanup。
+- `dsh-plugin/test/config.test.mjs`：验证 `Config` 的默认值、回环 URL 与超时范围校验，以及 `apply` 对直接传入非法值的运行时回退。
 - `dsh-plugin/test/vendor-sync.test.mjs`：校验随包副本 `vendor/hud-client.mjs` 与 `sdk/index.mjs` 一致，防止两边漂移。
 - `dsh-plugin/tools/live-check.mjs`：自启临时真实 daemon（随机回环端口），用假 context 注入合成事件，从真实 SSE `/events` 验证 `thinking → streaming → done`、`tokensTotal` 和卸载清理。
 
@@ -81,7 +85,8 @@ npm.cmd run dsh-pack-check
 ```
 
 - `npm pack` 在临时目录生成插件 tarball，并确认 tarball 包含 `index.js`、`bridge.js`、`vendor/hud-client.mjs`、`cordis.patch.yml`、两个 locale、`icon.svg`、`README.md` 和 `package.json`。
-- 把 tarball 安装到一个全新的临时目录，用裸包名 `import('liquid-ai-hud-dsh')` 导入，并在只提供 `on` / `effect` 的最小 Cordis 替身上调用 `apply`，确认注册了 4 个事件并返回 cleanup。
+- 把 tarball 安装到一个全新的临时目录，用裸包名 `import('liquid-ai-hud-dsh')` 导入，检查 `Config({})` 的默认值，并在只提供 `on` / `effect` 的最小 Cordis 替身上调用 `apply`，确认注册了 4 个事件并返回 cleanup。
+- 探针目录会从仓库根的开发依赖拷贝 `@deepseek-ai/schemastery` 和 `@deepseek-ai/cosmokit`，模拟 DSH 运行时对 profile 插件的共享包解析；插件 tarball 自身不携带也不声明这两个运行时依赖。
 - 该检查不使用真实 DSH profile，也不启动 DSH。
 
 ## 全新 DSH profile 打包安装验证（2026-12-20）
@@ -91,6 +96,13 @@ npm.cmd run dsh-pack-check
 - 在 profile 目录用 Node `24.22.3` 执行 `import('liquid-ai-hud-dsh')`，解析到该 profile 的 `node_modules/liquid-ai-hud-dsh/index.js`；`apply` 注册了 4 个事件监听器并返回 cleanup 函数。
 - `dsh --profile hud-verify --dump-config` 的输出包含 `# == liquid-ai-hud-dsh`、`id: liquid-ai-hud-bridge` 和 `name: liquid-ai-hud-dsh`，确认 DSH 能组合该 bundle 行。
 - 验证后清理了临时 profile 和验证产生的 pnpm 缓存；真实 `desktop` profile 的 `package.json`、`pnpm-lock.yaml`、`cordis.patch.yml`、`cordis.yml`、`pnpm-workspace.yaml` 的 SHA-256 在验证前后一致。
+
+### Config schema 验证（2026-12-20）
+
+- 重新打包并安装到隔离 `DSH_HOME` 的全新 `hud-verify` profile；profile 的 `node_modules` 里只有 `liquid-ai-hud-dsh`，没有 `@deepseek-ai/schemastery`，DSH 的运行时解析直接为插件提供了它。
+- `dsh --profile hud-verify --dump-config-schema` 的输出中，`liquid-ai-hud-dsh` 条目为 `status: "schema"`、`id: liquid-ai-hud-bridge`；投影的 `baseUrl` 包含默认值和回环 URL `pattern`（`x-cordis.patternFlags: "u"`），`timeoutMs` 包含默认值、`minimum: 50`、`maximum: 30000` 和字段说明。
+- 该命令退出码为 1，来自 profile 中一条无关的既有诊断（`/60 config/skillsUrls/items` 的 transform 无法投影）；`liquid-ai-hud-dsh` 自身没有诊断。
+- 本次验证只使用隔离 `DSH_HOME`，没有对真实 `desktop` profile 执行安装或修改操作。
 
 ## 真机验证（第 2 层，2026-12-19）
 
@@ -109,4 +121,5 @@ npm.cmd run dsh-pack-check
 - tarball 安装验证使用隔离 `DSH_HOME` 的全新 CLI profile，不是既有 `desktop` profile；Plugins 页渲染与多 agent 真机场景分别由 issue #7、#8 跟踪。
 - `engines.dsh` 声明为 `^0.3.0-rc.1`；DSH 升级后 API 变化需重新检查。
 - Plugins 页里的标题、描述和图标渲染没有浏览器控制，尚未目视验证。
+- 配置页的两个字段和约束已通过 `--dump-config-schema` 确认可被 DSH 投影；配置页的实际渲染和提交非法值时的界面反馈尚未用浏览器目视验证。
 - token 是显示用估计值（见上），不是 `usage` 或计费口径。

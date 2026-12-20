@@ -2,9 +2,10 @@
 // to the repository, then imports the bare package name and calls apply().
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const packageDir = fileURLToPath(new URL('..', import.meta.url));
@@ -32,6 +33,23 @@ function runNpm(args, cwd) {
     cwd,
     { shell: process.platform === 'win32' },
   );
+}
+
+// The DSH runtime supplies these shipped packages to profile-installed plugins.
+// Copy them into the probe directory so plain Node can resolve them the same way.
+function provideDshPackages(freshDir) {
+  const require = createRequire(import.meta.url);
+  for (const name of ['@deepseek-ai/schemastery', '@deepseek-ai/cosmokit']) {
+    let manifest;
+    try {
+      manifest = require.resolve(`${name}/package.json`);
+    } catch {
+      throw new Error(`Cannot resolve ${name}; run "npm install" at the repository root before dsh-pack-check`);
+    }
+    const target = join(freshDir, 'node_modules', ...name.split('/'));
+    mkdirSync(dirname(target), { recursive: true });
+    cpSync(dirname(manifest), target, { recursive: true });
+  }
 }
 
 try {
@@ -73,6 +91,7 @@ try {
     ],
     freshDir,
   );
+  provideDshPackages(freshDir);
 
   const packagedIndex = readFileSync(
     join(freshDir, 'node_modules', 'liquid-ai-hud-dsh', 'index.js'),
@@ -84,9 +103,10 @@ try {
     join(freshDir, 'probe.mjs'),
     [
       "import assert from 'node:assert/strict';",
-      "import { apply } from 'liquid-ai-hud-dsh';",
+      "import { apply, Config } from 'liquid-ai-hud-dsh';",
       '',
       "assert.equal(typeof apply, 'function');",
+      "assert.deepEqual(Config({}), { baseUrl: 'http://127.0.0.1:17861', timeoutMs: 1000 });",
       'const events = [];',
       'let cleanup;',
       'const ctx = {',

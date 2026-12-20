@@ -21,7 +21,7 @@
 
 ### npm 命令
 
-daemon 支持 **Node.js 18 及以上**。工具与检查脚本统一要求 **Node.js 22 及以上**。CDP 脚本使用全局 WebSocket，hardening-check 使用 fetch 流式上传和 duplex: half。无需安装第三方 npm 依赖。
+daemon 支持 **Node.js 18 及以上**。工具与检查脚本统一要求 **Node.js 22 及以上**。CDP 脚本使用全局 WebSocket，hardening-check 使用 fetch 流式上传和 duplex: half。daemon、lab 和除 DSH 插件测试之外的检查不需要第三方 npm 依赖；运行 DSH 插件检查前，先在仓库根目录执行 `npm install` 安装测试用 devDependency `@deepseek-ai/schemastery`。
 
 在项目根目录运行 `npm run daemon`，另开终端运行 `npm run smoke`。冒烟测试会改变服务状态，默认连接 http://127.0.0.1:17861，可用 BASE 指定测试实例。
 
@@ -30,8 +30,8 @@ daemon 支持 **Node.js 18 及以上**。工具与检查脚本统一要求 **Nod
 | startup-check | 自启临时 daemon，验证端口占用、非法 HUD_PORT 和空白 HUD_HOST 的退出码 2 |
 | api-check | 自启临时 daemon，验证 /api/report 的 body 校验（非对象 400） |
 | hardening-check | 自启临时 daemon，验证 413、SSE 断开清理与异常后存活 |
-| dsh-check | DSH 插件的事件映射/接线测试，以及真实临时 daemon 集成（不需要 DSH profile） |
-| dsh-pack-check | 打包 dsh-plugin 并安装到全新临时目录，验证独立包可导入并调用 `apply` |
+| dsh-check | DSH 插件的事件映射/接线/Config 校验测试，以及真实临时 daemon 集成（需先在根目录 `npm install`；不需要 DSH profile） |
+| dsh-pack-check | 打包 dsh-plugin 并安装到全新临时目录，补齐 DSH 提供的共享包后验证默认配置、导入与 `apply` |
 | gpu-check | GPU 模拟测试，无需显卡 |
 | gpu-check:real | 额外调用本机 nvidia-smi |
 | gpu-daemon-check | 自启临时 daemon，验证 GPU 自动采集与关闭模式，需 nvidia-smi |
