@@ -55,9 +55,9 @@ body {
 /* ---------- state tokens ---------- */
 
 .scene[data-state="idle"] {
-  --glow: oklch(0.68 0.10 216);
-  --glow2: oklch(0.54 0.10 238);
-  --accent: oklch(0.84 0.08 205);
+  --glow: oklch(0.66 0.072 230);
+  --glow2: oklch(0.54 0.075 244);
+  --accent: oklch(0.83 0.060 222);
   --water-opacity: 0.64;
   --blob-opacity: 0.54;
   --surface-opacity: 0.22;
@@ -66,9 +66,9 @@ body {
 }
 
 .scene[data-state="thinking"] {
-  --glow: oklch(0.68 0.18 272);
-  --glow2: oklch(0.56 0.18 292);
-  --accent: oklch(0.90 0.14 262);
+  --glow: oklch(0.68 0.155 272);
+  --glow2: oklch(0.56 0.155 282);
+  --accent: oklch(0.90 0.115 268);
   --water-opacity: 0.74;
   --blob-opacity: 0.60;
   --surface-opacity: 0.20;
@@ -77,10 +77,10 @@ body {
 }
 
 .scene[data-state="streaming"] {
-  --glow: oklch(0.80 0.18 196);
+  --glow: oklch(0.76 0.18 196);
   --glow2: oklch(0.64 0.18 226);
   --accent: oklch(0.94 0.13 186);
-  --water-opacity: 0.84;
+  --water-opacity: 0.81;
   --blob-opacity: 0.68;
   --surface-opacity: 0.26;
   --shaft-opacity: 0.14;
@@ -88,7 +88,7 @@ body {
 }
 
 .scene[data-state="done"] {
-  --glow: oklch(0.76 0.17 162);
+  --glow: oklch(0.71 0.155 162);
   --glow2: oklch(0.60 0.15 192);
   --accent: oklch(0.91 0.13 156);
   --water-opacity: 0.72;
@@ -154,11 +154,13 @@ body {
 
 .caustics path {
   fill: none;
-  stroke: var(--accent);
+  stroke: url(#caustic-filament);
   stroke-linecap: round;
   stroke-linejoin: round;
   vector-effect: non-scaling-stroke;
 }
+
+.caustics stop { stop-color: var(--accent); }
 
 .caustics .c1 { stroke-width: 1.6px; opacity: 0.42; }
 .caustics .c2 { stroke-width: 1.0px; opacity: 0.28; }
@@ -206,7 +208,7 @@ body {
   inset: 24%;
   border-radius: 50%;
   background-color: var(--accent);
-  opacity: 0.28;
+  opacity: 0.19;
   transition: background-color 1.4s ease;
   -webkit-mask-image: radial-gradient(closest-side, #000 0%, rgba(0, 0, 0, 0.45) 48%, transparent 100%);
   mask-image: radial-gradient(closest-side, #000 0%, rgba(0, 0, 0, 0.45) 48%, transparent 100%);
@@ -329,10 +331,10 @@ body {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  opacity: 0.05;
+  opacity: 0.035;
   mix-blend-mode: soft-light;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.6'/%3E%3C/svg%3E");
-  background-size: 160px 160px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.68' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.6'/%3E%3C/svg%3E");
+  background-size: 256px 256px;
 }
 
 /* ============================================================
