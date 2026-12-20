@@ -160,7 +160,10 @@ body {
   vector-effect: non-scaling-stroke;
 }
 
-.caustics stop { stop-color: var(--accent); }
+.caustics stop {
+  stop-color: var(--accent);
+  transition: stop-color 1.4s ease;
+}
 
 .caustics .c1 { stroke-width: 1.6px; opacity: 0.42; }
 .caustics .c2 { stroke-width: 1.0px; opacity: 0.28; }

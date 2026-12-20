@@ -281,7 +281,7 @@
     }
     .stat-value {
       font-size: 26px;
-      font-weight: 550;
+      font-weight: 600;
       letter-spacing: -0.03em;
       font-variant-numeric: tabular-nums;
     }
@@ -363,6 +363,8 @@
       width: var(--size);
       height: calc(var(--size) * 1.08);
       translate: -50% -50%;
+      transform-origin: 50% 75%;
+      transition: border-radius 0.18s ease;
       border-radius: 50% 50% 48% 52% / 44% 44% 56% 56%;
       background:
         radial-gradient(circle at 32% 25%, rgb(255 255 255 / 0.94), transparent 14%),
@@ -489,7 +491,7 @@
     #btnSimulate:hover { filter: brightness(1.06); }
     .meta-agents, .session-meta code { color: var(--state-idle); }
     .session-meta, .lens-hint { color: var(--lg-fg-3); font-size: 12px; }
-    .stat-unit { color: var(--lg-fg-2); font-size: 14px; }
+    .stat-unit { color: var(--lg-fg-2); font-size: 14px; font-weight: 400; }
     .icon {
       width: 1.15em;
       height: 1.15em;
@@ -882,9 +884,19 @@
     const mergeBeads = [30, 64].map(y => makeBead(lane, 3, '15px', y + '%'));
 
     const activeEffects = new Set();
+    const returningBeads = new Set();
+
+    function cancelBeadReturns() {
+      returningBeads.forEach(animation => animation.cancel());
+      returningBeads.clear();
+    }
+
     function syncMotionPreference() {
       btnDropTrickle.disabled = reducedMotion.matches;
-      if (reducedMotion.matches) activeEffects.forEach(cancel => cancel());
+      if (reducedMotion.matches) {
+        cancelBeadReturns();
+        activeEffects.forEach(cancel => cancel());
+      }
     }
     reducedMotion.addEventListener('change', syncMotionPreference);
     syncMotionPreference();
@@ -892,6 +904,7 @@
     let sliding = false;
     btnDropTrickle.addEventListener('click', () => {
       if (sliding || reducedMotion.matches) return;
+      cancelBeadReturns();
       sliding = true;
 
       const effect = document.createElement('div');
@@ -924,7 +937,10 @@
       }
 
       function paintPath() {
-        for (const path of paths) path.style.strokeDasharray = `${length * distance} ${length}`;
+        for (const path of paths) {
+          path.style.visibility = distance > 0 ? 'visible' : 'hidden';
+          path.style.strokeDasharray = `${length * distance} ${length}`;
+        }
         if (moving) {
           const point = paths[0].getPointAtLength(length * distance);
           const scale = size / 11;
@@ -942,12 +958,30 @@
         paintPath();
       }
 
-      function resetDroplet() {
+      function resetDroplet(animateReturn = false) {
         moving = false;
         sliding = false;
+        droplet.style.opacity = animateReturn ? '0' : '';
         droplet.classList.remove('is-sliding');
-        droplet.removeAttribute('style');
-        mergeBeads.forEach(bead => { bead.hidden = false; });
+        droplet.style.removeProperty('transform');
+        mergeBeads.forEach(bead => {
+          bead.style.opacity = animateReturn ? '0' : '';
+          bead.hidden = false;
+        });
+
+        if (animateReturn) {
+          [droplet, ...mergeBeads].forEach((bead, index) => {
+            const animation = bead.animate([{ opacity: 0 }, { opacity: 1 }], {
+              duration: 700,
+              delay: index * 100,
+              easing: 'ease-out',
+              fill: 'backwards',
+            });
+            returningBeads.add(animation);
+            animation.onfinish = () => returningBeads.delete(animation);
+            bead.style.removeProperty('opacity');
+          });
+        }
       }
 
       function cleanup() {
@@ -1002,9 +1036,9 @@
         if (t < 1) {
           frameId = requestAnimationFrame(frame);
         } else {
-          resetDroplet();
           fade = effect.animate([{ opacity: 1 }, { opacity: 0 }], 2900);
           fade.onfinish = cleanup;
+          resetDroplet(true);
         }
       }
 
