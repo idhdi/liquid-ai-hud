@@ -30,8 +30,8 @@ npm.cmd pack ./dsh-plugin
 | `agent/assistant-stream` `chunk` `text-delta` | 计入估计 token 并进入 `streaming` |
 | `agent/assistant-stream` `chunk` `tool-call-delta` | 参数增量计入估计 token 并进入 `streaming` |
 | `agent/assistant-stream` `end` | 先等约 300ms；若 agent 仍 busy（工具阶段）降为 `thinking`，若随后收到 `idle` 则直接 `done`，避免完成前闪一下 thinking |
-| `agent/error` | 流式降为 `thinking`（延迟到 settle）；后续 `idle`/`disposed` 负责收尾 |
-| `agent/disposed` | 从活跃集合移除；若该 agent 仍 busy 则按完成收尾 |
+| `agent/error` | 流失败时 DSH 先关闭 assistant stream（`finish`/`end`），随后发 `error` 与 `idle`。若错误到达时桥接仍在 streaming，会安排延迟 settle；真实顺序下随后到达的 `idle` 直接以一次 `done` 收尾，因此表现为 `streaming → done`，已收到的部分文本 token 保留。 |
+| `agent/disposed` | 从活跃集合移除；若该 agent 仍 busy 则按完成收尾。内置 `agent-loop` 先取消并等待 `idle`，之后才发出 `disposed`，所以正常路径下记录已在 `idle` 移除；繁忙分支是给自定义注册表/异常顺序保留的防御路径。 |
 
 - 多会话：取所有活跃 agent 的聚合。任一在流式就是 `streaming`，否则任一 busy 就是 `thinking`，全部结束且有待收尾的运行则发一次 `done`。
 - 心跳：任一 agent 仍 busy 且 HUD 处于 `thinking` 时，每 5 秒重报一次 `thinking`，避免 DSH 长时间工具调用/推理期间 daemon 的 10 秒 `thinking` 超时把 HUD 打回 `idle`。进入 `streaming` 或结束时停止心跳，停顿交给 daemon 的 `stalled` 判定。
@@ -128,7 +128,15 @@ npm.cmd run dsh-pack-check
 - 唯一一次 `done` 与回落：上一轮结束时，daemon 日志在 `2026-12-20T08:26:32.288Z` 记录一次 `state=done (report)`；SSE 的 `done` 段为 seq 514–517 的 3 个连续快照（约 2.5s 脉冲），随后在 `08:26:34.977Z` 记录 `state=idle (done→idle)`，间隔约 2.69s。直到下一轮开始前的 67 个快照均为 `idle`，`tokensTotal` 保持 2483。即两个 subagent 先结束、主 agent 最后结束时只观察到一个连续的 `done` 脉冲。
 - 卸载清理：通过 `plugin_manager set_plugin` 临时关闭 `include:liquid-ai-hud-bridge`，返回 `changed: true`、`application: applied`、`warnings: []`。约 1 秒内 SSE 从 `thinking` 降到 `idle`（`08:23:10.543Z`，seq 221）；随后约 62 秒内的 60 个快照全部为 `idle`，`tokensTotal` 保持 1362，主 agent 仍在活动但 HUD 不再收到其事件。
 - 重新启用：再次通过 `plugin_manager set_plugin` 启用同一插件，返回 `changed: true`、`application: applied`。条目恢复为 `enabled: true` / `fiberPhase: active`；约 2.4 秒内 SSE 恢复 `thinking → streaming`，`tokensTotal` 从 1362 增至 1453，确认监听器重新注册并恢复上报。
-- 尚未验证：`agent/error` 发生时从 `streaming` 降到 `thinking` 的真实流中断尚未复现；`agent/disposed` 的单独分支、修改源码触发的真正热重载也未单独验证。这些路径目前仍只有 `bridge.test.mjs` 的合成测试覆盖，issue #8 保持 open。
+- 阶段性记录：当日上午仍列有未覆盖项；当日下午补做了真实流错误顺序、`disposed` 清理与 HMR 热重载，见下一小节。原合成测试继续覆盖自定义注册表/异常顺序下的防御分支。
+
+#### 后续补充：真实流错误、disposed 与热重载（2026-12-20）
+
+- 真实流错误环境：隔离 `DSH_HOME` 下的 `headless` profile，DSH `0.3.0-rc.1`，安装当前 `main` 的 tarball；另装一个只用于 QA、同步记录事件名的临时观察插件。通过 DSH 自带的 DeepSeek Messages 适配器和 `DEEPSEEK_BASE_URL` 指向本地 mock `/v1/messages`：先返回正常 `message_start` 与 52 字符的 `text_delta`，约 700ms 后发送 in-band `invalid_request_error`。该次 DSH 退出码为 1，`stderr` 为 `dsh: INVALID_REQUEST: QA injected mid-stream provider error`，`--json` 的 `final.reason.kind` 为 `error`。为避免混入仍在真实 Desktop 中运行的 HUD 插件上报，隔离 profile 配置为专用 `http://127.0.0.1:17862`，不使用默认 17861。
+- DSH 原始事件顺序（观察插件同步记录，UTC）：`agent/status running` 11:35:33.545 → `assistant-stream start` 33.597 → `block-start`/`text-delta`（52 字符）33.621 → `finish` 34.331 → `end` 34.332 → `agent/error`（`LlmError`、`INVALID_REQUEST`）34.333 → `agent/status idle` 34.334 → `agent/disposed` 34.347。
+- 同一轮隔离 HUD daemon（`HUD_GPU=off`、17862）日志与 SSE：11:35:33.557 `thinking`（`tokensTotal=0`）→ 33.622 `streaming`（`tokensTotal=13`，即 52/4 向下取整）→ 34.335 一次 `done`（`report`，13）→ 36.886 `idle`（`done→idle`，约 2.55s）。`streaming` 后直接 `done`，没有出现 `thinking`，全程一个连续 `done` 脉冲，最终 `tokensTotal=13`。这与之前的预期不同：DSH 0.3.0-rc.1 在流错误前已经发出 `finish`/`end`，并在 `agent/error` 后紧接 `idle`；桥接记录已在 `end` 时退出 streaming，`error` 不再改变状态，`idle` 直接收尾。`bridge.test.mjs` 新增测试锁定该真实顺序；原“延迟 `idle` 时由 settle 降为 thinking”的测试保留给自定义事件源。
+- `agent/disposed`：上轮真实探针在 `idle` 后约 13ms 收到该事件，此时桥接已在 `idle` 删除记录，没有额外上报。DSH `dsh-agent-loop` 的销毁顺序是 `cancel({ kind: 'disposed' })` → 等待 `whenIdle()`（发出 `idle`）→ 注销并发出 `agent/disposed`；因此“仍 busy 时由 `disposed` 直接发 `done`”的分支在 `0.3.0-rc.1` 内置 driver 下无法单独观测，仅由 `bridge.test.mjs` 的合成测试覆盖。
+- 源码热重载：隔离 `DSH_HOME` 下的临时 web profile `hmrqa` 通过目录链接指向 QA 专属插件副本（不链接仓库工作树；副本仅在隔离环境加了 apply/cleanup 标记），并把 HUD 指向专用 `http://127.0.0.1:17863`。首次 apply 注册 5 个监听。修改副本源码后更新隔离 profile 的 patch 触发一次重组，走 HMR 的 linked-package 重载路径：同一进程 pid 26288 在 11:37:50.357 进入并完成旧实例 cleanup（`removedListeners: 5`），11:37:50.469 重新 apply，50.470 注册 5 个监听并带有 `build: 2` 标记，证明旧监听已清理且新源码已在同一进程生效，无需重启。该 profile 的 HMR `root` 为默认值，不直接监听源码文件；本次是“源码变化 + profile 重组”触发的真实热重载，不是文件保存后自动重载。
 
 ### Plugins 配置页验证（2026-12-20，issue #14）
 
@@ -144,17 +152,27 @@ npm.cmd run dsh-pack-check
 - 真实 Desktop 保存与重载：输入 `http://localhost:17861` 与 `1800` 点击 **保存**，界面显示 `已保存。`；真实 `cordis.patch.yml` 新增 HUD 行 `config: { baseUrl: http://localhost:17861, timeoutMs: 1800 }`，`plugin_manager list_plugins` 中 HUD 条目仍为 `enabled: true` / `fiberPhase: active`。按 F5 重载 Desktop 页面并重新打开 Plugins → HUD → 配置，两个字段读回 `http://localhost:17861`、`1800`，并显示 **恢复默认值**。
 - 真实 Desktop 恢复默认值：点击两个 **恢复默认值** 并保存，界面显示默认值与 `已保存。`；真实 `cordis.patch.yml` 移除 HUD 条目，其 SHA-256 回到基线，`package.json`、`pnpm-lock.yaml`、`cordis.yml`、`pnpm-workspace.yaml` 也均与基线一致；HUD 条目仍 `enabled: true` / `active`。
 - 真实 Desktop 运行冒烟：恢复默认值后临时启动本仓库 HUD daemon（`HUD_GPU=off`，监听 `127.0.0.1:17861`），约 6 秒后 `/api/snapshot` 读到 `seq: 13`、`state: "thinking"`、`tokensTotal: 94`，确认改为 volatile 引用后的真实 Host 插件仍能接收当前会话事件并上报；随后停止 daemon，`17861` 无监听，真实 profile 未残留 HUD 配置。
-- 回归：`npm.cmd run dsh-check` 单元/接线测试 23/23、真实临时 daemon 集成 2/2；`npm.cmd run dsh-pack-check` 通过（tarball 10 个文件）；`node --check dsh-plugin/index.js`、`node --check dsh-plugin/client.js`、`git diff --check` 均通过。
-- 未单独目视：配置页的英文界面与暗色主题。真实 Desktop 做的是页面 F5 重载，不是整个 Desktop 进程重启；完整进程重启后的持久化由隔离 web 服务重启验证。真实 Desktop 运行冒烟在恢复默认端口后完成；单位测试用两个本地 stub HTTP 服务验证了运行中从旧地址切换到新地址与旧 daemon 收到 `idle`。
+- 回归：`npm.cmd run dsh-check` 单元/接线测试 24/24（新增真实流错误顺序用例）、真实临时 daemon 集成 2/2；`npm.cmd run dsh-pack-check` 通过（tarball 10 个文件）；`node --check dsh-plugin/index.js`、`node --check dsh-plugin/client.js`、`git diff --check` 均通过。
+- 当时未单独目视配置页的英文界面与暗色主题；当日下午已在隔离 web profile 补充四组合目视，见下节。真实 Desktop 做的是页面 F5 重载，不是整个 Desktop 进程重启；完整进程重启后的持久化由隔离 web 服务重启验证。真实 Desktop 运行冒烟在恢复默认端口后完成；单位测试用两个本地 stub HTTP 服务验证了运行中从旧地址切换到新地址与旧 daemon 收到 `idle`。
 - 收尾：隔离 web 服务、无头 Chromium、临时 HUD daemon 均已停止；隔离 `DSH_HOME` 与截图/脚本临时目录已删除。真实 Desktop 窗口留在 HUD 配置页（默认值），除 HUD 行外未操作其他插件。
+
+### Plugins 页与配置页多语言 / 主题目视验证（2026-12-20，issue #7）
+
+- 环境：DSH `0.3.0-rc.1`，隔离 `DSH_HOME` 的全新 `web` profile，安装当前 `main` 的 tarball（10 个文件），服务监听 `127.0.0.1:17980`；Chrome 159 无头模式使用独立临时用户目录和 CDP 驱动页面。只在隔离 profile 的设置页切换语言和外观，未改动真实 Desktop 的语言或主题。
+- 四种组合均目视并读取页面状态：中文 + 浅色、中文 + 深色、英文 + 深色、英文 + 浅色。实际 `color-scheme` 分别为 light/dark，页面背景为 `rgb(255,255,255)`（浅色）和 `rgb(21,21,23)`（深色）。
+- Plugins 列表：中文显示「Liquid AI HUD 状态桥接」，英文显示 `Liquid AI HUD bridge`；两种语言下的描述分别为 locale 中的中文/英文文案，开关为开启。浅色与深色下插件图标都可见。
+- Plugins 详情：标题、描述、版本 `v0.1.0`、包名 `liquid-ai-hud-dsh`、README 回落标题 `Liquid AI HUD — DSH bridge` 均正确；组件行显示 `运行中` / `Running`、开关开启，并有 `配置` / `Configure` 控件；图标 `naturalWidth=128`、`naturalHeight=128` 且加载完成。页面文本中没有看到 HUD 条目的元数据或运行诊断。英文界面下 README 仍回落到包内唯一的中文 README，这是当前没有本地化 detail 文档的预期回落，不是标题/描述未翻译。
+- HUD 配置页：四种组合下都显示本地化的两个字段、默认值与约束提示；英文为 `HUD daemon address`、`Report timeout (ms)`、`Default: http://127.0.0.1:17861`、`Default: 1000`，中文对应文案一致。初始值 `http://127.0.0.1:17861` / `1000`，未修改时 `保存` / `Save` 禁用；深色下输入、提示和禁用按钮都清晰可读。本次只做目视，没有在英文/暗色下重复保存链路；保存、归一化、冲突与恢复默认已在中文亮色隔离 UI 和真实 Desktop 验证。
+- 未直接覆盖：真实 Desktop `desktop` profile 的英文界面与暗色主题仍需临时切换桌面语言/外观才能目视；本轮没有改动该 profile。上述结果证明插件 manifest、locale、图标和配置页在同版本 DSH Web UI 的四种组合下渲染正确，但不替代该真机步骤。
 
 ## 已知限制 / 尚未验证
 
 - `dsh-plugin/vendor/hud-client.mjs` 是 `sdk/index.mjs` 的随包副本；修改 SDK 后需要同步复制该文件，`dsh-plugin/test/vendor-sync.test.mjs` 会校验两者一致。
-- tarball 安装验证使用隔离 `DSH_HOME` 的全新 CLI profile，不是既有 `desktop` profile；Plugins 页渲染由 issue #7 跟踪；#8 已补多 agent 聚合、卸载清理与重新启用验证，`agent/error`、`agent/disposed` 单分支与源码热重载仍未覆盖。
+- tarball 安装验证使用隔离 `DSH_HOME` 的全新 CLI profile，不是既有 `desktop` profile；Plugins 页渲染由 issue #7 跟踪。#8 已补多 agent 聚合、卸载/重新启用、真实流错误顺序、`disposed` 清理与 HMR linked-package 热重载验证；`agent/disposed` 繁忙分支在 `0.3.0-rc.1` 内置 `agent-loop` 下总在 `idle` 之后触发，只能由合成测试防御。
 - `engines.dsh` 声明为 `^0.3.0-rc.1`；DSH 升级后 API 变化需重新检查。
-- Plugins 页（2026-12-20，真实 `desktop` profile，亮色主题、中文界面）已目视：列表与详情页显示标题、描述和图标；列表开关为开启、详情组件为运行中，与 profile 的 `enabled`/`active` 一致；详情页显示 README 回落，无元数据诊断。英文界面和暗色主题尚未目视验证。
-- HUD 配置页（2026-12-20，真实 `desktop` profile，中文、亮色主题）已目视默认值、说明、非法输入反馈、保存、重载读回与恢复默认值；英文界面与暗色主题尚未单独目视。真实 Desktop 页面重载与隔离 web 服务重启均已验证，整个 Desktop 进程重启未单独执行。
+- Plugins 页在真实 `desktop` profile（中文、亮色）已目视：列表与详情页显示标题、描述和图标；列表开关为开启、详情组件为运行中，与 profile 的 `enabled`/`active` 一致；详情页显示 README 回落，无元数据诊断。隔离 web profile 又补看了中文/英文 × 浅色/深色四种组合；真实 Desktop 的英文与暗色主题尚未直接目视。
+- HUD 配置页在真实 `desktop` profile（中文、亮色）已目视默认值、说明、非法输入反馈、保存、重载读回与恢复默认值；隔离 web profile 补看了四种语言/主题组合的文案与布局，但未在英文/暗色下重做保存链路。真实 Desktop 页面重载与隔离 web 服务重启均已验证，整个 Desktop 进程重启未单独执行。
+- 端口隔离：真实 `desktop` profile 的 HUD 插件开启时会持续向默认 17861 上报当前会话事件。用隔离 profile 做 SSE 取证时应配置独立端口（本次分别使用 17862 和 17863），否则 daemon 会把真实会话与隔离 agent 的状态混在一起。
 - 配置页依赖 DSH `0.3.0-rc.1` 的 `plugins.row.config`、`configForms` 表单快照/`mutate` 契约与 `loader/volatile-update`；升级 DSH 后需要重新验证这些接口和已安装页面的实际渲染。
 - token 是显示用估计值（见上），不是 `usage` 或计费口径。
 

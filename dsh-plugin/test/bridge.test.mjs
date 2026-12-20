@@ -140,6 +140,32 @@ test('error settles streaming to thinking; dispose ends the run', async () => {
   bridge.close();
 });
 
+test('real DSH stream error ordering finishes directly from streaming with one done', () => {
+  const { hud, calls } = createFakeHud();
+  // DSH 0.3.0-rc.1 closes the assistant attempt (finish/end) before it emits
+  // agent/error, then immediately reports idle and later disposed. The HUD must
+  // keep the partial token count and finish with one done pulse, without a
+  // phantom thinking phase between streaming and done.
+  const bridge = createBridge({ hud, endSettleMs: 5 });
+  const a = { id: 'agent-a' };
+  bridge.handle('agent/status', status('running', a));
+  bridge.handle('agent/assistant-stream', chunk({ type: 'text-delta', index: 0, text: 'abcd' }, a));
+  bridge.handle('agent/assistant-stream', frame('end', {
+    attemptId: 'a1', revision: 0, index: 1, outcome: { kind: 'abandoned' },
+  }, a));
+  bridge.handle('agent/error', { agent: a, turn: 1, step: 1, error: new Error('mid-stream provider error') });
+  bridge.handle('agent/status', status('idle', a));
+  bridge.handle('agent/disposed', { agent: a });
+
+  assert.deepEqual(calls, [
+    ['state', 'thinking'],
+    ['tokens', 1],
+    ['state', 'streaming'],
+    ['done'],
+  ]);
+  bridge.close();
+});
+
 test('ignores malformed payloads and telemetry failures', async () => {
   const { hud, calls } = createFakeHud({ failSync: true });
   const bridge = createBridge({ hud });
