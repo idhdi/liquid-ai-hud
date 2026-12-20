@@ -14,12 +14,21 @@
       --lg-scene: radial-gradient(circle at 15% 20%, #173256 0%, #08101e 50%, #03060c 100%);
       --lg-glass-bg: rgba(255, 255, 255, 0.08);
       --lg-glass-bg-hover: rgba(255, 255, 255, 0.14);
-      --lg-glass-border: rgba(255, 255, 255, 0.22);
-      --lg-glass-highlight: rgba(255, 255, 255, 0.6);
+      --lg-glass-border: rgba(255, 255, 255, 0.14);
+      --lg-glass-highlight: rgba(255, 255, 255, 0.28);
       --lg-accent-cyan: #5ec8ff;
-      --lg-accent-purple: #9d7bff;
-      --lg-accent-green: #4ade80;
-      --lg-accent-glow: rgba(94, 200, 255, 0.35);
+      --lg-accent-purple: #b096ff;
+      --lg-fg-1: oklch(0.97 0.01 220);
+      --lg-fg-2: oklch(0.87 0.02 220);
+      --lg-fg-3: oklch(0.77 0.025 220);
+      --state-idle: oklch(0.84 0.08 205);
+      --state-thinking: oklch(0.82 0.12 272);
+      --state-streaming: oklch(0.91 0.13 186);
+      --state-done: oklch(0.87 0.13 156);
+      --state-connecting: oklch(0.86 0.13 90);
+      --state-heat: oklch(0.84 0.14 55);
+      --state-offline: oklch(0.73 0.025 235);
+      --state-error: oklch(0.77 0.15 25);
       --lg-blur: blur(20px) saturate(190%);
       --lg-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
       --lg-ease-fluid: cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -28,8 +37,8 @@
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
     body {
-      background: var(--lg-bg);
-      color: #fff;
+      background: var(--lg-bg) var(--lg-scene) fixed;
+      color: var(--lg-fg-1);
       font-family: var(--lg-font);
       min-height: 100vh;
       display: flex;
@@ -73,7 +82,7 @@
     /* ---------- 基础液态玻璃面板 ---------- */
     .lg-panel {
       position: relative;
-      background: var(--lg-glass-bg);
+      background: linear-gradient(165deg, rgb(255 255 255 / 0.12), rgb(255 255 255 / 0.04) 58%, rgb(8 16 32 / 0.22));
       backdrop-filter: var(--lg-blur);
       -webkit-backdrop-filter: var(--lg-blur);
       border: 1px solid var(--lg-glass-border);
@@ -81,8 +90,7 @@
       padding: 20px;
       box-shadow: 
         0 12px 40px rgba(0, 0, 0, 0.4),
-        inset 0 1px 1px var(--lg-glass-highlight),
-        0 0 45px rgba(94, 200, 255, 0.06);
+        inset 0 1px 1px var(--lg-glass-highlight);
       transition: border-color 0.3s ease, box-shadow 0.3s ease;
       overflow: hidden;
     }
@@ -122,13 +130,7 @@
     .hud-logo {
       width: 38px;
       height: 38px;
-      border-radius: 12px;
-      background: linear-gradient(135deg, var(--lg-accent-cyan), var(--lg-accent-purple));
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 20px;
-      box-shadow: 0 0 20px rgba(94, 200, 255, 0.5);
+      flex: none;
     }
     .hud-title {
       font-size: 20px;
@@ -140,7 +142,7 @@
     }
     .hud-subtitle {
       font-size: 12px;
-      color: rgba(255, 255, 255, 0.6);
+      color: var(--lg-fg-3);
       letter-spacing: 0.05em;
       text-transform: uppercase;
     }
@@ -169,10 +171,10 @@
       bottom: 4px;
       left: 4px;
       width: 105px;
-      background: linear-gradient(135deg, var(--lg-accent-cyan), var(--lg-accent-purple));
+      background: linear-gradient(165deg, oklch(0.89 0.055 220), oklch(0.78 0.075 242));
       border-radius: 999px;
       transition: transform 0.45s var(--lg-ease-fluid), width 0.45s var(--lg-ease-fluid);
-      box-shadow: 0 0 16px rgba(94, 200, 255, 0.5);
+      box-shadow: 0 0 12px rgba(94, 200, 255, 0.18);
       z-index: 1;
     }
     .goo-tail {
@@ -182,7 +184,7 @@
       left: 12px;
       width: 24px;
       border-radius: 50%;
-      background: var(--lg-accent-cyan);
+      background: oklch(0.83 0.065 230);
       opacity: 0;
       transition: transform 0.3s ease, opacity 0.2s ease;
       z-index: 0;
@@ -192,7 +194,7 @@
       z-index: 2;
       background: transparent;
       border: 0;
-      color: rgba(255, 255, 255, 0.75);
+      color: var(--lg-fg-2);
       font-family: inherit;
       font-size: 13px;
       font-weight: 600;
@@ -208,6 +210,7 @@
 
     /* ---------- Agent 思考态流体水球 (Thinking Pulse) ---------- */
     .agent-status-bar {
+      --status-color: var(--state-idle);
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -217,6 +220,13 @@
       padding: 10px 16px;
       font-size: 13px;
     }
+    .agent-status-bar[data-state="thinking"] { --status-color: var(--state-thinking); }
+    .agent-status-bar[data-state="streaming"] { --status-color: var(--state-streaming); }
+    .agent-status-bar[data-state="done"] { --status-color: var(--state-done); }
+    .agent-status-bar[data-state="connecting"] { --status-color: var(--state-connecting); }
+    .agent-status-bar[data-state="heat"] { --status-color: var(--state-heat); }
+    .agent-status-bar[data-state="offline"] { --status-color: var(--state-offline); }
+    .agent-status-bar[data-state="error"] { --status-color: var(--state-error); }
     .status-indicator {
       display: flex;
       align-items: center;
@@ -226,8 +236,8 @@
       width: 10px;
       height: 10px;
       border-radius: 50%;
-      background: var(--lg-accent-cyan);
-      box-shadow: 0 0 12px var(--lg-accent-cyan);
+      background: var(--status-color);
+      box-shadow: 0 0 12px color-mix(in oklch, var(--status-color) 52%, transparent);
       position: relative;
     }
     .fluid-dot::after {
@@ -235,8 +245,12 @@
       position: absolute;
       inset: -4px;
       border-radius: 50%;
-      border: 1.5px solid var(--lg-accent-cyan);
+      border: 1.5px solid var(--status-color);
+      display: none;
       animation: fluid-pulse 2s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+    }
+    .agent-status-bar:is([data-state="thinking"], [data-state="streaming"], [data-state="connecting"]) .fluid-dot::after {
+      display: block;
     }
     @keyframes fluid-pulse {
       0%   { transform: scale(0.6); opacity: 1; }
@@ -261,14 +275,14 @@
     }
     .stat-label {
       font-size: 12px;
-      color: rgba(255, 255, 255, 0.6);
+      color: var(--lg-fg-3);
       text-transform: uppercase;
       letter-spacing: 0.06em;
     }
     .stat-value {
       font-size: 26px;
-      font-weight: 700;
-      letter-spacing: -0.02em;
+      font-weight: 550;
+      letter-spacing: -0.03em;
       font-variant-numeric: tabular-nums;
     }
     .stat-meta {
@@ -278,8 +292,8 @@
       align-items: center;
       gap: 6px;
     }
-    .meta-up { color: var(--lg-accent-green); }
-    .meta-down { color: #ff6b81; }
+    .meta-up { color: var(--state-done); }
+    .meta-down { color: var(--state-error); }
 
     /* ---------- 液态流光进度条 ---------- */
     .fluid-progress {
@@ -292,18 +306,18 @@
     }
     .fluid-progress-bar {
       height: 100%;
-      width: 68%;
-      background: linear-gradient(90deg, var(--lg-accent-cyan), var(--lg-accent-purple));
+      width: 57.5%;
+      background: oklch(0.84 0.10 217);
       border-radius: 999px;
       position: relative;
       transition: width 0.6s var(--lg-ease-fluid);
-      box-shadow: 0 0 10px rgba(94, 200, 255, 0.6);
+      box-shadow: inset 0 1px 2px rgb(255 255 255 / 0.3);
     }
     .fluid-progress-bar::after {
       content: '';
       position: absolute;
       inset: 0;
-      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.7), transparent);
+      background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.24), transparent);
       animation: progress-sheen 2.4s ease-in-out infinite;
     }
     @keyframes progress-sheen {
@@ -312,7 +326,8 @@
     }
 
     /* ---------- A3: 3D 玻璃物理厚度卡片 (Tilt & Depth) ---------- */
-    .tilt-card {
+    .lg-panel.tilt-card {
+      padding-inline: 28px;
       perspective: 1000px;
       transform-style: preserve-3d;
       transition: transform 0.15s ease-out;
@@ -337,28 +352,48 @@
       pointer-events: none;
       z-index: 2;
     }
-    .droplet {
+    .droplet-lane {
       position: absolute;
-      width: var(--size, 14px);
-      height: calc(var(--size, 14px) * 1.15);
-      border-radius: 65% 35% 60% 40% / 70% 65% 35% 30%;
-      background: 
-        radial-gradient(circle at 30% 20%, rgba(255,255,255,0.8), rgba(255,255,255,0.1) 40%, transparent 60%),
-        radial-gradient(circle at 50% 50%, rgba(94, 200, 255, 0.15), transparent 70%);
-      box-shadow: 
-        inset 0 0 1px 1px rgba(255,255,255,0.25),
-        inset 0 -2px 4px rgba(255,255,255,0.3),
-        0 2px 4px rgba(0,0,0,0.35);
-      transition: transform 0.2s ease, top 1.8s ease-in-out, opacity 0.5s ease;
+      inset: 0 0 0 auto;
+      width: 28px;
     }
+    .droplet {
+      --size: 8px;
+      position: absolute;
+      width: var(--size);
+      height: calc(var(--size) * 1.08);
+      translate: -50% -50%;
+      border-radius: 50% 50% 48% 52% / 44% 44% 56% 56%;
+      background:
+        radial-gradient(circle at 32% 25%, rgb(255 255 255 / 0.94), transparent 14%),
+        radial-gradient(ellipse 78% 44% at 52% 85%, rgb(186 234 255 / 0.47), transparent 72%),
+        linear-gradient(168deg, rgb(2 8 18 / 0.65), rgb(11 26 42 / 0.12) 75%, transparent);
+      box-shadow:
+        inset 0 1px 1.5px rgb(0 0 0 / 0.48),
+        inset 0 -1px 1.5px rgb(200 240 255 / 0.42),
+        0 2px 3px rgb(0 0 0 / 0.42),
+        0 3px 4px rgb(140 220 255 / 0.18);
+    }
+    .droplet.is-micro {
+      box-shadow: inset 0 0.5px 1px rgb(0 0 0 / 0.35), inset 0 -0.7px 1px rgb(200 240 255 / 0.38);
+    }
+    #slidingDroplet { left: 15px; top: 17px; --size: 11px; }
+    .droplet.is-sliding {
+      border-radius: 44% 44% 52% 52% / 68% 68% 32% 32%;
+      will-change: transform, opacity;
+    }
+    .droplet-effect { position: absolute; inset: 0; }
     .wet-trail {
       position: absolute;
-      width: 3px;
-      background: linear-gradient(180deg, rgba(255,255,255,0.3), transparent);
-      border-radius: 2px;
-      opacity: 0.7;
-      transition: opacity 1.5s ease;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+      fill: none;
+      stroke-linecap: round;
     }
+    .wet-trail-edge { stroke: rgb(185 232 255 / 0.18); stroke-width: 2.2; }
+    .wet-trail-core { stroke: rgb(4 15 27 / 0.36); stroke-width: 1.4; }
 
     /* ---------- 代码折射放大透镜 (<lg-lens> 物理演示层) ---------- */
     .lens-viewport {
@@ -370,7 +405,7 @@
       font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
       font-size: 13px;
       line-height: 1.6;
-      color: #9cdcfe;
+      color: var(--lg-fg-1);
       overflow: hidden;
       user-select: none;
     }
@@ -382,6 +417,10 @@
     .lens-viewport code {
       font-family: inherit;
     }
+    .code-comment { color: var(--lg-fg-3); }
+    .code-keyword { color: oklch(0.83 0.075 295); }
+    .code-function { color: oklch(0.86 0.06 214); }
+    .code-literal { color: oklch(0.86 0.07 160); }
     .lens-cursor {
       position: absolute;
       width: 140px;
@@ -396,7 +435,7 @@
       display: none;
       backdrop-filter: blur(1px) contrast(120%);
       z-index: 10;
-      background: radial-gradient(circle at center, transparent 60%, rgba(255, 110, 180, 0.2) 80%, rgba(94, 200, 255, 0.35) 100%);
+      background: radial-gradient(circle at center, transparent 60%, oklch(0.68 0.14 274 / 0.18) 80%, oklch(0.8 0.1 205 / 0.25) 100%);
     }
 
     /* ---------- 底部液态控制按钮 ---------- */
@@ -419,7 +458,7 @@
       font-weight: 600;
       border: 1px solid var(--lg-glass-border);
       background: var(--lg-glass-bg);
-      color: #fff;
+      color: var(--lg-fg-1);
       cursor: pointer;
       transition: all 0.25s var(--lg-ease-fluid);
       display: inline-flex;
@@ -437,11 +476,54 @@
       transform: translateY(0) scale(0.96);
     }
     .lg-button.primary {
+      background: oklch(0.84 0.07 222);
+      color: #050d1a;
+    }
+    .lg-button.primary:hover { background: oklch(0.89 0.07 222); }
+    #btnSimulate {
       background: linear-gradient(135deg, var(--lg-accent-cyan), var(--lg-accent-purple));
       color: #050d1a;
-      border-color: rgba(255,255,255,0.6);
-      box-shadow: 0 4px 20px rgba(94, 200, 255, 0.4);
+      border-color: rgb(255 255 255 / 0.32);
     }
+
+    #btnSimulate:hover { filter: brightness(1.06); }
+    .meta-agents, .session-meta code { color: var(--state-idle); }
+    .session-meta, .lens-hint { color: var(--lg-fg-3); font-size: 12px; }
+    .stat-unit { color: var(--lg-fg-2); font-size: 14px; }
+    .icon {
+      width: 1.15em;
+      height: 1.15em;
+      flex: none;
+      vertical-align: -0.18em;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.5;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .icon > * { vector-effect: non-scaling-stroke; }
+    .panel-heading {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 6px 12px;
+      margin-bottom: 10px;
+    }
+    .task-title { font-size: 16px; font-weight: 700; }
+    .task-badge {
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      color: var(--state-done);
+      background: color-mix(in oklch, var(--state-done) 12%, transparent);
+      border: 1px solid color-mix(in oklch, var(--state-done) 30%, transparent);
+    }
+    .task-description { font-size: 13.5px; line-height: 1.6; margin-bottom: 14px; color: var(--lg-fg-2); }
+    .task-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .task-actions .lg-button { padding: 6px 14px; font-size: 12px; }
+    .lens-title { font-size: 14px; font-weight: 600; }
+    .svg-defs { position: absolute; }
 
     /* 水滴黏连开关 (Gooey Switch) */
     .switch-wrap {
@@ -449,7 +531,7 @@
       align-items: center;
       gap: 10px;
       font-size: 13px;
-      color: rgba(255,255,255,0.85);
+      color: var(--lg-fg-2);
       cursor: pointer;
     }
     .goo-switch {
@@ -510,7 +592,9 @@
       .lens-cursor,
       .goo-switch,
       .switch-ball,
-      .fluid-dot { animation: none !important; }
+      .fluid-dot::after,
+      .fluid-progress-bar::after { animation: none !important; }
+      .fluid-dot::after, .fluid-progress-bar::after { display: none !important; }
       * { transition-duration: 0.01ms !important; }
     }
   </style>
@@ -518,7 +602,7 @@
 <body>
 
   <!-- SVG Goo 滤镜 (用于 A1 水滴粘滞与拉丝融合) -->
-  <svg width="0" height="0" style="position:absolute;">
+  <svg class="svg-defs" width="0" height="0" aria-hidden="true">
     <defs>
       <filter id="goo-filter">
         <feGaussianBlur in="SourceGraphic" stdDeviation="6" result="blur" />
@@ -543,7 +627,7 @@
     <header class="lg-panel hud-header">
       <div class="lg-fresnel-rim"></div>
       <div class="hud-title-wrap">
-        <div class="hud-logo">💧</div>
+        <img class="hud-logo" src="favicon.svg" alt="" width="38" height="38">
         <div>
           <h1 class="hud-title">Liquid AI Cockpit</h1>
           <div class="hud-subtitle">Autonomous Fluid Optical HUD v1.0.1</div>
@@ -563,13 +647,13 @@
     </header>
 
     <!-- AI 思考与心流状态条 -->
-    <div class="agent-status-bar">
+    <div class="agent-status-bar" data-state="idle">
       <div class="status-indicator">
-        <div class="fluid-dot" id="statusDot"></div>
-        <span class="status-text" id="statusText" aria-live="polite">AI 状态：正在运行推导链 (Synthesizing Reasoning Chain)</span>
+        <div class="fluid-dot" aria-hidden="true"></div>
+        <span class="status-text" id="statusText" aria-live="polite">AI 状态：已就绪</span>
       </div>
-      <div style="font-size:12px; color:rgba(255,255,255,0.65);">
-        <span>会话 ID: </span><code style="color:var(--lg-accent-cyan);">c0e8af06-0706</code>
+      <div class="session-meta">
+        <span>会话 ID: </span><code>c0e8af06-0706</code>
       </div>
     </div>
 
@@ -578,23 +662,23 @@
       <div class="lg-panel stat-card">
         <div class="lg-fresnel-rim"></div>
         <div class="stat-label">上下文容量 (Context)</div>
-        <div class="stat-value" id="valContext">18,420 <span style="font-size:14px;color:rgba(255,255,255,0.5);">/ 32k</span></div>
+        <div class="stat-value" id="valContext">18,420 <span class="stat-unit">/ 32k</span></div>
         <div class="stat-meta meta-up">↑ 占用 57.5% (健康)</div>
-        <div class="fluid-progress" id="progressTrack" role="progressbar" aria-label="上下文容量" aria-valuemin="0" aria-valuemax="100" aria-valuenow="57.5"><div class="fluid-progress-bar" id="progressBar" style="width: 57.5%;"></div></div>
+        <div class="fluid-progress" id="progressTrack" role="progressbar" aria-label="上下文容量" aria-valuemin="0" aria-valuemax="100" aria-valuenow="57.5"><div class="fluid-progress-bar" id="progressBar"></div></div>
       </div>
 
       <div class="lg-panel stat-card">
         <div class="lg-fresnel-rim"></div>
         <div class="stat-label">吞吐速率 (Speed)</div>
-        <div class="stat-value" id="valSpeed">94.6 <span style="font-size:14px;color:rgba(255,255,255,0.5);">t/s</span></div>
-        <div class="stat-meta meta-up">⚡ 极速水流</div>
+        <div class="stat-value" id="valSpeed"><span id="speedNumber">94.6</span> <span class="stat-unit">t/s</span></div>
+        <div class="stat-meta meta-up"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m13 2-8 12h6l-1 8 9-12h-6z"/></svg> 极速水流</div>
       </div>
 
       <div class="lg-panel stat-card">
         <div class="lg-fresnel-rim"></div>
         <div class="stat-label">并行 Subagents</div>
-        <div class="stat-value" id="valAgents">3 <span style="font-size:14px;color:rgba(255,255,255,0.5);">活跃</span></div>
-        <div class="stat-meta" style="color:var(--lg-accent-cyan);">● Researcher / ● Auditor</div>
+        <div class="stat-value" id="valAgents">3 <span class="stat-unit">活跃</span></div>
+        <div class="stat-meta meta-agents">● Researcher / ● Auditor</div>
       </div>
 
       <div class="lg-panel stat-card">
@@ -608,24 +692,23 @@
     <!-- A3: 3D 物理厚度卡片 + A5 水珠滑落 -->
     <div class="lg-panel tilt-card" id="tiltCard">
       <div class="lg-fresnel-rim"></div>
-      <div class="droplet-container" id="dropletLayer">
-        <!-- 动态凝结水珠 -->
-        <div class="droplet" style="top:25px; left:65px; --size:13px;"></div>
-        <div class="droplet" style="top:50px; right:120px; --size:15px;" id="slidingDroplet"></div>
-        <div class="droplet" style="top:110px; left:240px; --size:11px;"></div>
+      <div class="droplet-container" id="dropletLayer" aria-hidden="true">
+        <div class="droplet-lane" id="dropletLane">
+          <div class="droplet" id="slidingDroplet"></div>
+        </div>
       </div>
 
       <div class="tilt-inner depth-layer-front">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-          <h2 style="font-size:16px; font-weight:700;">🚀 活跃任务: Module A 物理光学特效验收与分支合并</h2>
-          <span style="font-size:11px; padding:3px 8px; border-radius:999px; background:rgba(74,222,128,0.25); color:var(--lg-accent-green); border:1px solid rgba(74,222,128,0.4);">RUNNING</span>
+        <div class="panel-heading">
+          <h2 class="task-title"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15l-4 4-3-3 4-4m3 3c5 0 8-5 8-11-6 0-11 3-11 8m3 3v4l-4 1m1-8H5l-1 4"/><circle cx="15" cy="9" r="1.5"/></svg> 活跃任务: Module A 物理光学特效验收与分支合并</h2>
+          <span class="task-badge">RUNNING</span>
         </div>
-        <p style="font-size:13.5px; color:rgba(255,255,255,0.7); line-height:1.6; margin-bottom:14px;">
+        <p class="task-description">
           当前正在运行真实 Chrome CDP 自动化验收。已捕获 4 份演示页渲染日志，已验证 Tabs 水滴粘滞拉丝中间帧（gooey neck），5 条湿痕已就绪。
         </p>
-        <div style="display:flex; gap:8px;">
-          <button class="lg-button" style="padding:6px 14px; font-size:12px;">查看日志流</button>
-          <button class="lg-button primary" style="padding:6px 14px; font-size:12px;">审查生成的 Diff</button>
+        <div class="task-actions">
+          <button class="lg-button">查看日志流</button>
+          <button class="lg-button primary">审查生成的 Diff</button>
         </div>
       </div>
     </div>
@@ -633,22 +716,22 @@
     <!-- 代码折射放大透镜 (<lg-lens> 交互演示区) -->
     <div class="lg-panel">
       <div class="lg-fresnel-rim"></div>
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-        <h3 style="font-size:14px; font-weight:600; color:rgba(255,255,255,0.85);">🔍 代码微观折射透镜 (Optical Lens Inspector)</h3>
-        <span style="font-size:12px; color:rgba(255,255,255,0.5);">将鼠标移入代码区域体验物理放大与 RGB 色散</span>
+      <div class="panel-heading">
+        <h3 class="lens-title"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg> 代码微观折射透镜 (Optical Lens Inspector)</h3>
+        <span class="lens-hint">将鼠标移入代码区域体验物理放大与 RGB 色散</span>
       </div>
 
       <div class="lens-viewport" id="lensViewport">
         <div class="lens-cursor" id="lensGlass"></div>
-        <pre><code>// 💧 LiquidGlass Engine: Autonomous Fluid Reasoning Hook
-export async function dispatchAgentWave(signal: NeuralPulse): Promise&lt;FluidResult&gt; {
-  const dispersionMap = computeFresnelVector(signal.pointerX, signal.pointerY);
-  const stream = await model.generateStream({
-    temperature: 0.7,
-    gooeyThreshold: 22,
-    causticsRefraction: true
+        <pre><code><span class="code-comment">// LiquidGlass Engine: Autonomous Fluid Reasoning Hook</span>
+<span class="code-keyword">export</span> <span class="code-keyword">async</span> <span class="code-keyword">function</span> <span class="code-function">dispatchAgentWave</span>(signal: NeuralPulse): Promise&lt;FluidResult&gt; {
+  <span class="code-keyword">const</span> dispersionMap = <span class="code-function">computeFresnelVector</span>(signal.pointerX, signal.pointerY);
+  <span class="code-keyword">const</span> stream = <span class="code-keyword">await</span> model.<span class="code-function">generateStream</span>({
+    temperature: <span class="code-literal">0.7</span>,
+    gooeyThreshold: <span class="code-literal">22</span>,
+    causticsRefraction: <span class="code-literal">true</span>
   });
-  return stream.pipeThrough(new LiquidTransformStream());
+  <span class="code-keyword">return</span> stream.<span class="code-function">pipeThrough</span>(<span class="code-keyword">new</span> <span class="code-function">LiquidTransformStream</span>());
 }</code></pre>
       </div>
     </div>
@@ -656,8 +739,8 @@ export async function dispatchAgentWave(signal: NeuralPulse): Promise&lt;FluidRe
     <!-- 底部控制按钮与水滴开关 -->
     <div class="hud-controls-row">
       <div class="btn-group">
-        <button class="lg-button primary" id="btnSimulate">🌊 模拟 AI 思考脉冲</button>
-        <button class="lg-button" id="btnDropTrickle">💧 触发水滴滑落</button>
+        <button class="lg-button primary" id="btnSimulate"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7c3-4 6 4 9 0s6 4 9 0M3 12c3-4 6 4 9 0s6 4 9 0M3 17c3-4 6 4 9 0s6 4 9 0"/></svg> 模拟 AI 思考脉冲</button>
+        <button class="lg-button" id="btnDropTrickle"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c-3 5-6 8-6 12a6 6 0 0 0 12 0c0-4-3-7-6-12zM9 15a3 3 0 0 0 3 3"/></svg> 触发水滴滑落</button>
       </div>
 
       <div class="switch-wrap" id="switchWrap" role="switch" tabindex="0" aria-checked="true" aria-label="思维链深度展开 (Deep CoT)">
@@ -673,6 +756,14 @@ export async function dispatchAgentWave(signal: NeuralPulse): Promise&lt;FluidRe
     const tabs = document.querySelectorAll('.goo-tab-btn');
     const pill = document.getElementById('tabsPill');
     const tail = document.getElementById('tabsTail');
+    const statusText = document.getElementById('statusText');
+    const statusBar = statusText.closest('.agent-status-bar');
+    let isSimulating = false;
+
+    function setStatus(state, text) {
+      statusBar.dataset.state = state;
+      statusText.textContent = text;
+    }
 
     function selectTab(tab, index, animate) {
       tabs.forEach(t => {
@@ -700,8 +791,7 @@ export async function dispatchAgentWave(signal: NeuralPulse): Promise&lt;FluidRe
       pill.style.transform = `translateX(${offsetLeft - 4}px)`;
       pill.style.width = `${width}px`;
 
-      const statusEl = document.getElementById('statusText');
-      if (statusEl) statusEl.textContent = `已接入模型：${tab.textContent.trim()} (水感驱动已就绪)`;
+      if (animate && !isSimulating) setStatus('idle', `已接入模型：${tab.textContent.trim()} (水感驱动已就绪)`);
     }
 
     tabs.forEach((tab, index) => {
@@ -756,54 +846,181 @@ export async function dispatchAgentWave(signal: NeuralPulse): Promise&lt;FluidRe
       lens.style.display = 'none';
     });
 
-    // ---------- A5: 触发水滴滑落动画 ----------
+    // ---------- A5: 边缘凝结水珠与湿痕 ----------
     const btnDropTrickle = document.getElementById('btnDropTrickle');
     const droplet = document.getElementById('slidingDroplet');
     const dropletLayer = document.getElementById('dropletLayer');
+    const lane = document.getElementById('dropletLane');
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
+    function makeBead(parent, size, x, y) {
+      const bead = document.createElement('div');
+      bead.className = size <= 4 ? 'droplet is-micro' : 'droplet';
+      bead.style.setProperty('--size', size + 'px');
+      bead.style.left = x;
+      bead.style.top = y;
+      parent.append(bead);
+      return bead;
+    }
+
+    let seed = 348;
+    function random() {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 2 ** 32;
+    }
+
+    // 大珠留在侧边，顶部和底部只分布微珠。
+    for (let i = 0; i < 20; i++) {
+      const side = i % 4;
+      const along = (Math.floor(i / 4) * 18 + 10 + random() * 5).toFixed(1) + '%';
+      const edge = 6 + Math.floor(random() * 4);
+      const vertical = side === 0 || side === 2;
+      const across = side < 2 ? edge + 'px' : `calc(100% - ${edge}px)`;
+      const size = vertical && i % 3 !== 0 ? 5 + Math.floor(random() * 4) : 2 + Math.floor(random() * 3);
+      makeBead(dropletLayer, size, vertical ? across : along, vertical ? along : across);
+    }
+    const mergeBeads = [30, 64].map(y => makeBead(lane, 3, '15px', y + '%'));
+
+    const activeEffects = new Set();
+    function syncMotionPreference() {
+      btnDropTrickle.disabled = reducedMotion.matches;
+      if (reducedMotion.matches) activeEffects.forEach(cancel => cancel());
+    }
+    reducedMotion.addEventListener('change', syncMotionPreference);
+    syncMotionPreference();
+
+    let sliding = false;
     btnDropTrickle.addEventListener('click', () => {
-      const initialTop = 50;
-      const targetTop = 160;
+      if (sliding || reducedMotion.matches) return;
+      sliding = true;
 
-      const trail = document.createElement('div');
-      trail.className = 'wet-trail';
-      trail.style.left = `${droplet.offsetLeft + 6}px`;
-      trail.style.top = `${initialTop}px`;
-      trail.style.height = '0px';
-      dropletLayer.appendChild(trail);
+      const effect = document.createElement('div');
+      effect.className = 'droplet-effect';
+      const trail = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      trail.classList.add('wet-trail');
+      const paths = ['edge', 'core'].map(part => {
+        const path = document.createElementNS(trail.namespaceURI, 'path');
+        path.classList.add('wet-trail-' + part);
+        trail.append(path);
+        return path;
+      });
+      effect.append(trail);
+      lane.prepend(effect);
+      const residuals = new Map();
+      const residualPositions = [0.22, 0.40, 0.58, 0.76];
+      let length = 0;
+      let distance = 0;
+      let stretch = 1;
+      let size = 11;
+      let frameId;
+      let fade;
+      let moving = true;
+      droplet.classList.add('is-sliding');
 
-      droplet.style.transform = 'scale(0.85, 1.45)';
-      droplet.style.top = `${targetTop}px`;
-      trail.style.height = `${targetTop - initialTop}px`;
+      function positionResidual(bead, position) {
+        const mark = paths[0].getPointAtLength(length * position);
+        bead.style.left = mark.x + 'px';
+        bead.style.top = mark.y + 'px';
+      }
 
-      setTimeout(() => {
-        droplet.style.transform = 'scale(1, 1)';
-        droplet.style.opacity = '0';
-        trail.style.opacity = '0';
-        setTimeout(() => {
-          droplet.style.top = `${initialTop}px`;
-          droplet.style.opacity = '1';
-          trail.remove();
-        }, 800);
-      }, 1800);
+      function paintPath() {
+        for (const path of paths) path.style.strokeDasharray = `${length * distance} ${length}`;
+        if (moving) {
+          const point = paths[0].getPointAtLength(length * distance);
+          const scale = size / 11;
+          droplet.style.transform = `translate(${point.x - 15}px, ${point.y - 17}px) scale(${scale / stretch}, ${scale * stretch})`;
+        }
+      }
+
+      function resizePath() {
+        const height = lane.clientHeight;
+        const curve = `M15 17 C 16 27, 20 ${height * 0.36}, 16 ${height * 0.48}
+                             S 12 ${height * 0.78}, 16 ${height - 8}`;
+        for (const path of paths) path.setAttribute('d', curve);
+        length = paths[0].getTotalLength();
+        residuals.forEach((bead, position) => positionResidual(bead, position));
+        paintPath();
+      }
+
+      function resetDroplet() {
+        moving = false;
+        sliding = false;
+        droplet.classList.remove('is-sliding');
+        droplet.removeAttribute('style');
+        mergeBeads.forEach(bead => { bead.hidden = false; });
+      }
+
+      function cleanup() {
+        cancelAnimationFrame(frameId);
+        fade?.cancel();
+        observer.disconnect();
+        effect.remove();
+        activeEffects.delete(cleanup);
+        if (moving) resetDroplet();
+      }
+
+      const observer = new ResizeObserver(resizePath);
+      activeEffects.add(cleanup);
+      resizePath();
+      observer.observe(lane);
+
+      const start = performance.now();
+      const smooth = t => t * t * (3 - 2 * t);
+      function frame(now) {
+        const t = Math.min((now - start) / 2800, 1);
+        distance = 0;
+        stretch = 1;
+        if (t < 0.12) {
+          stretch += smooth(t / 0.12) * 0.13;
+        } else if (t < 0.42) {
+          distance = 0.43 * smooth((t - 0.12) / 0.30);
+          stretch = 1.13 + 0.22 * Math.sin(Math.PI * (t - 0.12) / 0.30);
+        } else if (t < 0.58) {
+          distance = 0.43 + 0.02 * smooth((t - 0.42) / 0.16);
+          stretch = 1.13 - 0.22 * Math.sin(Math.PI * (t - 0.42) / 0.16);
+        } else {
+          distance = 0.45 + 0.55 * smooth((t - 0.58) / 0.42);
+          stretch = 1.13 + 0.18 * Math.sin(Math.PI * (t - 0.58) / 0.42);
+        }
+        const point = paths[0].getPointAtLength(length * distance);
+        for (const bead of mergeBeads) {
+          const dy = point.y - bead.offsetTop;
+          if (!bead.hidden && dy >= 0 && dy < 10 && Math.abs(point.x - bead.offsetLeft) < 8) {
+            bead.hidden = true;
+            size += 0.6;
+          }
+        }
+        for (const position of residualPositions) {
+          if (distance < position || residuals.has(position)) continue;
+          const bead = makeBead(effect, 2.5, '0px', '0px');
+          residuals.set(position, bead);
+          positionResidual(bead, position);
+        }
+        paintPath();
+        droplet.style.opacity = String(Math.min(1, (1 - t) * 8));
+
+        if (t < 1) {
+          frameId = requestAnimationFrame(frame);
+        } else {
+          resetDroplet();
+          fade = effect.animate([{ opacity: 1 }, { opacity: 0 }], 2900);
+          fade.onfinish = cleanup;
+        }
+      }
+
+      frameId = requestAnimationFrame(frame);
     });
 
     // ---------- 模拟 AI 思考脉冲 ----------
     const btnSimulate = document.getElementById('btnSimulate');
-    const statusText = document.getElementById('statusText');
-    const statusDot = document.getElementById('statusDot');
     const progressBar = document.getElementById('progressBar');
     const progressTrack = document.getElementById('progressTrack');
-    const valSpeed = document.getElementById('valSpeed');
-
-    let isSimulating = false;
+    const speedNumber = document.getElementById('speedNumber');
     btnSimulate.addEventListener('click', () => {
       if (isSimulating) return;
       isSimulating = true;
 
-      statusText.textContent = "AI 正在深度思考中：分析 AST 语法树并优化置换贴图...";
-      statusDot.style.background = "#fbbf24";
-      statusDot.style.boxShadow = "0 0 16px #fbbf24";
+      setStatus('thinking', 'AI 正在深度思考中：分析 AST 语法树并优化置换贴图...');
 
       let p = 57.5;
       const interval = setInterval(() => {
@@ -811,14 +1028,12 @@ export async function dispatchAgentWave(signal: NeuralPulse): Promise&lt;FluidRe
         if (p > 92) p = 92;
         progressBar.style.width = `${p}%`;
         if (progressTrack) progressTrack.setAttribute('aria-valuenow', p.toFixed(1));
-        valSpeed.innerHTML = `${(Math.random() * 20 + 95).toFixed(1)} <span style="font-size:14px;color:rgba(255,255,255,0.5);">t/s</span>`;
+        speedNumber.textContent = (Math.random() * 20 + 95).toFixed(1);
       }, 200);
 
       setTimeout(() => {
         clearInterval(interval);
-        statusText.textContent = "✓ 推导完成！生成的补丁已成功通过自动化回归校验。";
-        statusDot.style.background = "var(--lg-accent-green)";
-        statusDot.style.boxShadow = "0 0 16px var(--lg-accent-green)";
+        setStatus('done', '✓ 推导完成！生成的补丁已成功通过自动化回归校验。');
         isSimulating = false;
       }, 2600);
     });
