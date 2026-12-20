@@ -50,7 +50,7 @@ npm.cmd pack ./dsh-plugin
 
 - `Config` 会为缺省值填充默认值，并拒绝越界、非回环或带凭据的配置。
 - `apply` 仍保留运行时校验：绕过 schema 直接传入非法值时，会打印警告并回退默认值。
-- 本包是 Host-only，没有浏览器端一半；DSH `0.3.0-rc.1` 不会仅凭 Host `Config` 自动生成 Plugins 配置页。当前 `baseUrl` 与 `timeoutMs` 只能在 `cordis.patch.yml` 或 profile patch 中设置，使字段在 Plugins 页可看可改需要额外的客户端 slot 注册（`plugins.bundle.config` 或 `plugins.row.config`）。
+- 本包是 Host-only，没有浏览器端一半；DSH `0.3.0-rc.1` 不会仅凭 Host `Config` 自动生成 Plugins 配置页。当前 `baseUrl` 与 `timeoutMs` 只能在 `cordis.patch.yml` 或 profile patch 中设置，使字段在 Plugins 页可看可改需要额外的客户端 slot 注册（`plugins.bundle.config` 或 `plugins.row.config`）；配置页 UI 由 #14 跟踪。
 
 ## 沙盒验证（第 1 层）
 
@@ -103,7 +103,7 @@ npm.cmd run dsh-pack-check
 - 重新打包并安装到隔离 `DSH_HOME` 的全新 `hud-verify` profile；profile 的 `node_modules` 里只有 `liquid-ai-hud-dsh`，没有 `@deepseek-ai/schemastery`，DSH 的运行时解析直接为插件提供了它。
 - `dsh --profile hud-verify --dump-config-schema` 的输出中，`liquid-ai-hud-dsh` 条目为 `status: "schema"`、`id: liquid-ai-hud-bridge`；投影的 `baseUrl` 包含默认值和回环 URL `pattern`（`x-cordis.patternFlags: "u"`），`timeoutMs` 包含默认值、`minimum: 50`、`maximum: 30000` 和字段说明。
 - 该命令退出码为 1，来自 profile 中一条无关的既有诊断（`/60 config/skillsUrls/items` 的 transform 无法投影）；`liquid-ai-hud-dsh` 自身没有诊断。
-- 该验证只覆盖 schema 投影，不代表 Plugins 页有配置表单。DSH `0.3.0-rc.1` 的配置页由客户端 slot（`plugins.bundle.config` / `plugins.row.config`）提供；本包是 Host-only，没有这些注册。2026-12-20 在真实 `desktop` profile 的插件详情页也没有出现配置入口。
+- 该验证只覆盖 schema 投影，不代表 Plugins 页有配置表单。DSH `0.3.0-rc.1` 的配置页由客户端 slot（`plugins.bundle.config` / `plugins.row.config`）提供；本包是 Host-only，没有这些注册。2026-12-20 在真实 `desktop` profile 的插件详情页也没有出现配置入口；配置页 UI 由 #14 跟踪。
 - 本次验证只使用隔离 `DSH_HOME`，没有对真实 `desktop` profile 执行安装或修改操作。
 
 ## 真机验证（第 2 层，2026-12-19）
@@ -123,7 +123,7 @@ npm.cmd run dsh-pack-check
 - tarball 安装验证使用隔离 `DSH_HOME` 的全新 CLI profile，不是既有 `desktop` profile；Plugins 页渲染与多 agent 真机场景分别由 issue #7、#8 跟踪。
 - `engines.dsh` 声明为 `^0.3.0-rc.1`；DSH 升级后 API 变化需重新检查。
 - Plugins 页（2026-12-20，真实 `desktop` profile，亮色主题、中文界面）已目视：列表与详情页显示标题、描述和图标；列表开关为开启、详情组件为运行中，与 profile 的 `enabled`/`active` 一致；详情页显示 README 回落，无元数据诊断。英文界面和暗色主题尚未目视验证。
-- DSH `0.3.0-rc.1` 不会仅凭 Host `Config` 自动生成配置页；本包没有客户端配置页，当前无法在 Plugins 页查看或编辑 `baseUrl`/`timeoutMs`，也没有 UI 非法值反馈。`--dump-config-schema` 只能证明 schema 可投影。
+- DSH `0.3.0-rc.1` 不会仅凭 Host `Config` 自动生成配置页；本包没有客户端配置页，当前无法在 Plugins 页查看或编辑 `baseUrl`/`timeoutMs`，也没有 UI 非法值反馈。`--dump-config-schema` 只能证明 schema 可投影；配置页 UI 由 #14 跟踪。
 - token 是显示用估计值（见上），不是 `usage` 或计费口径。
 
 ### 配置 schema 校验边界与风险（2026-12-20）
@@ -136,6 +136,6 @@ npm.cmd run dsh-pack-check
   - `:0` 是保留端口；配置后所有上报都会静默失败，但配置页不会提示。
 - schema 的默认值与 `apply` 的回退默认值是两处独立硬编码；运行时 Schemastery 由 DSH 提供，测试依赖解析到 `3.20.1`。修改默认值或升级 DSH 时，需要同时核对两处默认值和测试版本。
 - 当前没有配置页 UI：DSH 仅凭 Host `Config` 不会自动生成 Plugins 配置页，本包也没有注册客户端配置 slot。因此 `baseUrl`/`timeoutMs` 只能在 `cordis.patch.yml` 或 profile patch 中修改，`--dump-config-schema` 只验证 schema 投影。
-- 由于上述原因，issue #9 的「配置页能显示并校验两个字段」验收尚未满足；这是功能缺口，不是单纯的视觉未验证。
+- 配置页 UI 已拆到 #14；issue #9 已调整为只覆盖 Config schema 与运行时校验。
 
 这些差异不会让插件崩溃，也不会向远端发送遥测；影响主要出现在绕过 schema、或提交上述边界值时出现“校验通过但实际不采用/不生效”。
