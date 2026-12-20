@@ -12,6 +12,7 @@
   "files": [
     "index.js",
     "bridge.js",
+    "vendor",
     "cordis.patch.yml",
     "locale/*.json",
     "README.md",
