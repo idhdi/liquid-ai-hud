@@ -111,16 +111,25 @@ npm.cmd run dsh-pack-check
 - 环境：DSH Desktop `0.3.0-rc.1`（`desktop` profile），HUD daemon 监听 `127.0.0.1:17861`（`HUD_GPU=off`）。插件用 `plugin_manager install_bundle` 以本地目录 link 安装，返回 `application: applied`、`warnings: []`；profile 行 `include:liquid-ai-hud-bridge` 存在。
 - 真实事件：本会话和真实 subagent 的 `agent/assistant-stream` 都驱动了 daemon。subagent 纯文本输出期间，SSE 记录到 `thinking → streaming`，`tokensTotal` 从 599 增至 1255（+656）；本会话的工具调用同样触发 `streaming` 和 token 计数。
 - 完整收尾（本地时间 2026-12-19）：一轮结束后 SSE 在 13:43:08.275 收到 `done`，13:43:10.853 回到 `idle`，间隔约 2.58s，符合 daemon 的 2.5s `done → idle` 超时。
-- 心跳：真机长工具等待时曾观察到 daemon 的 10s `thinking` 超时把状态打回 `idle`；加入 5s 心跳并热重载插件后，连续 13s 无事件仍保持 `thinking`（`since=13167ms`）且未再出现该超时。
-- 回归：`npm.cmd run dsh-check` 单元/接线测试 10/10、真实临时 daemon 集成 2/2。
+- 心跳：真机长工具等待时曾观察到 daemon 的 10s `thinking` 超时把状态打回 `idle`；加入 5s 心跳并重新加载插件后，连续 13s 无事件仍保持 `thinking`（`since=13167ms`）且未再出现该超时。
+- 回归（2026-12-20）：`npm.cmd run dsh-check` 单元/接线测试 15/15、真实临时 daemon 集成 2/2。
 - 资源检查：manifest 导出、`locale/en.json`、`locale/zh.json`、`icon.svg`（1956 字节有效 SVG）均通过；从 profile 目录 `import('liquid-ai-hud-dsh')` 能解析到 `index.js` 的 `apply`。
 - 打包检查（2026-12-20）：`npm.cmd run dsh-pack-check` 通过；tarball 在全新临时目录安装后可裸包名导入并调用 `apply`，不依赖 `../sdk`。
 - 全新 profile 安装（2026-12-20）：tarball 已安装到隔离的 `DSH_HOME` / `hud-verify` profile 并验证导入、`apply` 与 `--dump-config`；真实 `desktop` profile 未被改动。
 
+### 多 agent 聚合与卸载验证（2026-12-20，issue #8）
+
+- 环境：真实 DSH Desktop `0.3.0-rc.1` 的 `desktop` profile，已有本地目录 link 安装的 `include:liquid-ai-hud-bridge`（`moduleName: liquid-ai-hud-dsh`），处于 `enabled: true` / `fiberPhase: active`。验证时启动临时 HUD daemon（`HUD_GPU=off`，监听 `127.0.0.1:17861`），用只读客户端抓取 `/events`。验证后 daemon 和抓取任务均已关闭，`17861` 无监听，临时抓取脚本和日志已删除；HUD 条目仍为 `enabled: true` / `active`，未修改 `cordis.patch.yml` 或其他插件。
+- 多 agent 聚合：主 agent 运行期间启动两个真实 subagent：`hud-stream` 输出约 120 词的文本，`hud-sleep` 先等待 6 秒再回复。SSE 在 `2026-12-20T08:21:35Z`–`08:22:11Z` 记录到多次 `thinking ↔ streaming` 切换；`tokensTotal` 从抓取开始时的 491 增至 1362（子 agent 输出阶段约 639→1247）。两个 subagent 结束后主 agent 仍在运行，daemon 保持 `thinking`，期间没有出现 `done`，说明子 agent 收尾没有提前结束整轮。
+- 唯一一次 `done` 与回落：上一轮结束时，daemon 日志在 `2026-12-20T08:26:32.288Z` 记录一次 `state=done (report)`；SSE 的 `done` 段为 seq 514–517 的 3 个连续快照（约 2.5s 脉冲），随后在 `08:26:34.977Z` 记录 `state=idle (done→idle)`，间隔约 2.69s。直到下一轮开始前的 67 个快照均为 `idle`，`tokensTotal` 保持 2483。即两个 subagent 先结束、主 agent 最后结束时只观察到一个连续的 `done` 脉冲。
+- 卸载清理：通过 `plugin_manager set_plugin` 临时关闭 `include:liquid-ai-hud-bridge`，返回 `changed: true`、`application: applied`、`warnings: []`。约 1 秒内 SSE 从 `thinking` 降到 `idle`（`08:23:10.543Z`，seq 221）；随后约 62 秒内的 60 个快照全部为 `idle`，`tokensTotal` 保持 1362，主 agent 仍在活动但 HUD 不再收到其事件。
+- 重新启用：再次通过 `plugin_manager set_plugin` 启用同一插件，返回 `changed: true`、`application: applied`。条目恢复为 `enabled: true` / `fiberPhase: active`；约 2.4 秒内 SSE 恢复 `thinking → streaming`，`tokensTotal` 从 1362 增至 1453，确认监听器重新注册并恢复上报。
+- 尚未验证：`agent/error` 发生时从 `streaming` 降到 `thinking` 的真实流中断尚未复现；`agent/disposed` 的单独分支、修改源码触发的真正热重载也未单独验证。这些路径目前仍只有 `bridge.test.mjs` 的合成测试覆盖，issue #8 保持 open。
+
 ## 已知限制 / 尚未验证
 
 - `dsh-plugin/vendor/hud-client.mjs` 是 `sdk/index.mjs` 的随包副本；修改 SDK 后需要同步复制该文件，`dsh-plugin/test/vendor-sync.test.mjs` 会校验两者一致。
-- tarball 安装验证使用隔离 `DSH_HOME` 的全新 CLI profile，不是既有 `desktop` profile；Plugins 页渲染与多 agent 真机场景分别由 issue #7、#8 跟踪。
+- tarball 安装验证使用隔离 `DSH_HOME` 的全新 CLI profile，不是既有 `desktop` profile；Plugins 页渲染由 issue #7 跟踪；#8 已补多 agent 聚合、卸载清理与重新启用验证，`agent/error`、`agent/disposed` 单分支与源码热重载仍未覆盖。
 - `engines.dsh` 声明为 `^0.3.0-rc.1`；DSH 升级后 API 变化需重新检查。
 - Plugins 页（2026-12-20，真实 `desktop` profile，亮色主题、中文界面）已目视：列表与详情页显示标题、描述和图标；列表开关为开启、详情组件为运行中，与 profile 的 `enabled`/`active` 一致；详情页显示 README 回落，无元数据诊断。英文界面和暗色主题尚未目视验证。
 - DSH `0.3.0-rc.1` 不会仅凭 Host `Config` 自动生成配置页；本包没有客户端配置页，当前无法在 Plugins 页查看或编辑 `baseUrl`/`timeoutMs`，也没有 UI 非法值反馈。`--dump-config-schema` 只能证明 schema 可投影；配置页 UI 由 #14 跟踪。
