@@ -63,6 +63,7 @@
     tps: $('#tps'),
     tpsOut: $('#tpsOut'),
     temp: $('#temp'),
+    tempRow: $('#temp').closest('.row'),
     tempOut: $('#tempOut'),
     queue: $('#queue'),
     queueOut: $('#queueOut'),
@@ -194,8 +195,14 @@
     sim.temp = clamp(Number(value) || 0, 30, 95);
     const v = String(Math.round(sim.temp));
     if (ui.temp.value !== v) ui.temp.value = v;
+    ui.tempRow.classList.remove('is-unavailable');
     ui.tempOut.textContent = v;
     if (fromUi && demo.active) stopDemo();
+  }
+
+  function setTempUnavailable() {
+    ui.tempRow.classList.add('is-unavailable');
+    ui.tempOut.textContent = '—';
   }
 
   function setQueue(value, fromUi = false) {
@@ -242,8 +249,10 @@
     setTps(typeof snap.tps === 'number' ? snap.tps : 0);
     // GPU 采集器有新鲜值时，温度以它为准（和 daemon 热层口径一致）
     live.gpu = snap.gpu || null;
-    const temp = live.gpu && live.gpu.ok && typeof live.gpu.tempC === 'number' ? live.gpu.tempC : snap.temp;
-    if (typeof temp === 'number') setTemp(temp);
+    const gpuTemp = live.gpu && live.gpu.ok ? live.gpu.tempC : null;
+    const temp = Number.isFinite(gpuTemp) ? gpuTemp : snap.temp;
+    if (Number.isFinite(temp)) setTemp(temp);
+    else setTempUnavailable();
     if (typeof snap.queue === 'number') setQueue(snap.queue);
 
     if (snap.state !== sim.name) setState(snap.state, { keepDemo: true });
@@ -284,7 +293,17 @@
     setLiveBadge('offline');
     ui.gpuLine.hidden = true;
     setTps(0);
+    setQueue(0);
+    setTempUnavailable();
     if (sim.name !== 'idle') setState('idle', { silentDone: true });
+    // The smoothed load visuals are derived from live data, so do not let
+    // them keep showing the last active run after the daemon is gone.
+    sim.measuredTps = 0;
+    sim.rippleRate = 0;
+    sim.rippleAcc = 0;
+    sim.heat = 0;
+    ripplesEl.replaceChildren();
+    activeRipples = 0;
   }
 
   /* ---------- HUD visibility ---------- */
@@ -685,6 +704,7 @@
       ui.temp.disabled = true;
       ui.queue.disabled = true;
       ui.demo.checked = false;
+      setTempUnavailable();
       ui.hint.textContent = 'live · ' + DAEMON.replace(/^https?:\/\//, '') + ' · 断线自动回落 idle';
       setLiveBadge('connecting');
     }

@@ -523,6 +523,10 @@ input[type="range"]:disabled {
   font-variant-numeric: tabular-nums;
 }
 
+.row.is-unavailable input[type="range"] {
+  display: none;
+}
+
 input[type="range"] {
   appearance: none;
   -webkit-appearance: none;
