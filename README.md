@@ -2,6 +2,8 @@
 
 本页介绍独立 lab 和 daemon（默认端口 17861）。Antigravity 插件使用独立的 sidecar（默认端口 4173），安装与使用见[插件说明](PLUGIN.md)。
 
+当前五步路线及“（future）Windows 任务栏环境 HUD”未来方向，见 [ROADMAP.md](ROADMAP.md)。
+
 这是 `liquid-ai-hud` 的第一阶段样机：**环境光背景的视觉与物理状态机**。默认纯前端模拟，可选接本地 daemon（`?live=1`）。
 
 它不是监控面板。目标是让余光扫一眼就能读出：
