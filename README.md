@@ -1,10 +1,21 @@
-# Liquid AI HUD · Phase 1 State Lab
+# Liquid AI HUD
 
-本页介绍独立 lab 和 daemon（默认端口 17861）。Antigravity 插件使用独立的 sidecar（默认端口 4173），安装与使用见[插件说明](PLUGIN.md)。
+当前正式界面是 **Q 版只读 HUD**，由现有 Antigravity sidecar 的静态服务提供，消费 DSH daemon 的真实事件流。下面同时保留独立 lab（视觉与状态调试）和 daemon 的使用说明；Antigravity 插件的安装与侧栏说明见[插件说明](PLUGIN.md)。
 
 当前五步路线及“（future）Windows 任务栏环境 HUD”未来方向，见 [ROADMAP.md](ROADMAP.md)。
 
-这是 `liquid-ai-hud` 的第一阶段样机：**环境光背景的视觉与物理状态机**。默认纯前端模拟，可选接本地 daemon（`?live=1`）。
+## Q 版正式 HUD
+
+1. 先启动 daemon（`npm run daemon`，默认 `http://127.0.0.1:17861`），并让 DSH 的 HUD 插件上报真实活动；接入方式见 [server/README.md](server/README.md) 与 [dsh-plugin/README.md](dsh-plugin/README.md)。
+2. 启动现有 sidecar：在 `sidecars/liquid_hud` 目录运行 `node server.mjs`（默认 `http://127.0.0.1:4173`，也可用 `PORT` 指定端口）。
+3. 在独立标签页打开 `http://127.0.0.1:4173/q/`。默认只读订阅 `http://127.0.0.1:17861/events`；需要别的 daemon 地址时加 `?daemon=http://127.0.0.1:端口`。
+4. 需要暂停液态动效时，在 Antigravity Aux Pane 打开同一个 sidecar 的根地址 `http://127.0.0.1:4173/`，那里只有一个动效开关。它和 Q 页必须同源：两者用本机 `localStorage + BroadcastChannel` 同步偏好，不新增服务、不经过 daemon、不写 daemon 状态。直接打开 `file://` 或换端口不会共享这个偏好。
+
+Q 页只呈现真实读数：状态、累计估算 tokens、吞吐 tps、queue、GPU/上报温度和热层；`tokensTotal` 不是额度余额，`queue` 不是运行中的 Agent 数，无有效温度显示 `—`。daemon 断开并被判定离线后，旧读数和派生动效会清空，恢复连接自动续上。暂停开关只停止视觉动画，采集、读数、状态颜色、离线清理和自动重连都照常继续。
+
+正式 Q 页没有任何调试按钮、模拟数据、写入调用或 `1–4` 快捷键；可写的 `?live=1` 调试台仍只在 [lab](lab/index.html) 中保留。
+
+下面是 `liquid-ai-hud` 的 lab 第一阶段样机：**环境光背景的视觉与物理状态机**。默认纯前端模拟，可选接本地 daemon（`?live=1`）。
 
 它不是监控面板。目标是让余光扫一眼就能读出：
 

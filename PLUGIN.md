@@ -1,18 +1,17 @@
-# Liquid AI Cockpit (液态智能驾驶舱)
+# Liquid AI HUD · Antigravity 侧栏动效开关
 
-> 基于 [LiquidGlass-UI](https://github.com/idhdi/LiquidGlass-UI) 物理光学引擎打造的 AI 交互与监控驾驶舱插件，以 **Antigravity Auxiliary Pane** 侧栏形式运行。
+> 以 **Antigravity Auxiliary Pane** 侧栏形式运行的液态动效控制入口；独立可见的 Q 版只读 HUD 由同一个本地 sidecar 提供。
 
-## 🌟 核心特性
+## 当前能力
 
-- 💧 **水滴粘滞思考态 (Gooey Thinking Pulse)**：SVG 高斯模糊 + 颜色矩阵阈值化，模拟液体表面张力的拉丝断裂与融合回弹。
-- 🌈 **动态菲涅尔边缘光 (Fresnel Rim Light)**：根据鼠标位置实时计算光束焦点，倒角边缘聚光反射。
-- 🧊 **3D 玻璃物理厚度视差 (3D Depth & Parallax)**：透视倾斜配合三层空间深度位移，呈现 5mm 水晶玻璃厚重感。
-- 🌊 **水下波光焦散层 (Caustics Drift Layer)**：多层渐变漂移，流光溢彩。
-- 🔍 **代码微观折射透镜 (Optical Lens Inspector)**：置换贴图驱动的局部放大与 RGB 棱镜色散。
-- 💧 **水珠重力流淌 (Trickle & Wet Trail)**：凝结水珠受重力滑落，留下渐隐湿痕。
-- 🧩 **Aux Pane 窄宽度适配 / 减少动画偏好**：560px 以下自动切换为紧凑布局，`prefers-reduced-motion` 下停用持续动画。
+- **Aux Pane 只做动效开关**：根页面只显示液态动效的运行/暂停开关和说明，不展示 HUD 指标，不向 daemon 读写数据。
+- **Q 版 HUD 独立可见**：`http://127.0.0.1:4173/q/` 是正式只读页面，订阅既有 daemon 的 `/events`，呈现真实状态、累计估算 tokens、吞吐、queue、温度和热层。
+- **同源偏好同步**：开关和 Q 页由同一个 sidecar 地址提供，`web/motion-preference.js` 用 `localStorage`（`liquidHud.motion.v1`）与 `BroadcastChannel`（`liquidHud.motion`）同步暂停偏好，刷新保留、清除本地数据后恢复默认运行；不经过 daemon。
+- **暂停只停视觉**：液态动效暂停时，SSE、读数刷新、状态颜色、离线清零和自动重连继续；断线后旧读数显示 `—`，恢复后自动重连。
+- **调试能力留在 lab**：可写的模拟按钮、状态快捷键和自动演示只在 `lab/`；正式 Q 页没有这些控件或写入路径。
+- **可访问性**：开关是原生按钮并提供 `role="switch"`；Q 页和侧栏支持窄宽度与 `prefers-reduced-motion`。
 
-> 说明：当前界面中的 AI 状态、吞吐、Subagent 等数据为**前端模拟演示**，尚未接入真实模型 / Agent 流。插件骨架、侧栏能力与光学材质已就绪，可按需接入 Antigravity SDK 或自有后端。
+> 说明：要看到真实读数，需要先启动 daemon 并由 DSH 的 HUD 插件上报活动。Q 页没有额度余额、精确并发 Agent 数等 daemon 未提供的字段，不会用假数据补齐。
 
 ## 📁 目录结构
 
@@ -26,7 +25,10 @@ liquid-ai-hud/
 │       ├── sidecar.json        # 注册 Aux Pane 侧栏视图
 │       ├── server.mjs          # 本地静态服务（Node.js，127.0.0.1）
 │       └── web/
-│           └── index.html      # 驾驶舱主界面（单文件、零外部依赖）
+│           ├── index.html      # Aux Pane：唯一的动效开关
+│           ├── motion-preference.js  # 同源动效偏好（localStorage + BroadcastChannel）
+│           └── q/
+│               └── index.html  # Q 版独立只读 HUD（单文件、无写入控件）
 ├── README.md
 └── LICENSE
 ```
@@ -52,7 +54,8 @@ liquid-ai-hud/
 ```bash
 cd sidecars/liquid_hud
 node server.mjs
-# 打开 http://127.0.0.1:4173
+# 侧栏开关：http://127.0.0.1:4173/
+# 独立 Q 版正式页：http://127.0.0.1:4173/q/
 ```
 
 指定端口（Antigravity 运行时会自动注入 `PORT`）：

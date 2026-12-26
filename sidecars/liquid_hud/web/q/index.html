@@ -1,0 +1,1059 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" type="image/svg+xml" href="../favicon.svg">
+  <title>Liquid AI HUD · DSH</title>
+  <style>
+    /* ============================================================
+       Q visual language, carried over from the accepted preview:
+       liquid glass, cool semantic state colours, real glass beads.
+       This page is the read-only DSH HUD. It has no debug controls.
+       ============================================================ */
+    :root {
+      --lg-bg: #070d18;
+      --lg-scene: radial-gradient(circle at 15% 20%, #173256 0%, #08101e 50%, #03060c 100%);
+      --lg-glass-border: rgba(255, 255, 255, 0.14);
+      --lg-glass-highlight: rgba(255, 255, 255, 0.28);
+      --lg-accent-cyan: #5ec8ff;
+      --lg-fg-1: oklch(0.97 0.01 220);
+      --lg-fg-2: oklch(0.87 0.02 220);
+      --lg-fg-3: oklch(0.77 0.025 220);
+      --state-idle: oklch(0.84 0.08 205);
+      --state-thinking: oklch(0.82 0.12 272);
+      --state-streaming: oklch(0.91 0.13 186);
+      --state-done: oklch(0.87 0.13 156);
+      --state-connecting: oklch(0.86 0.13 90);
+      --state-heat: oklch(0.84 0.14 55);
+      --state-offline: oklch(0.73 0.025 235);
+      --lg-blur: blur(20px) saturate(190%);
+      --lg-font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      --lg-ease-fluid: cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--lg-bg) var(--lg-scene) fixed;
+      color: var(--lg-fg-1);
+      font-family: var(--lg-font);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      padding: 24px 16px;
+      overflow-x: hidden;
+      position: relative;
+    }
+
+    /* ---------- 水下波光焦散层 ---------- */
+    .caustics-layer {
+      position: fixed;
+      inset: -50px;
+      pointer-events: none;
+      z-index: 0;
+      background:
+        radial-gradient(ellipse at 30% 20%, rgba(94, 200, 255, 0.18), transparent 45%),
+        radial-gradient(ellipse at 75% 65%, rgba(157, 123, 255, 0.16), transparent 50%),
+        repeating-radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.04) 0px, transparent 32px, rgba(94, 200, 255, 0.06) 64px);
+      filter: blur(14px);
+      animation: caustics-drift 22s ease-in-out infinite alternate;
+    }
+    @keyframes caustics-drift {
+      0%   { transform: scale(1) translate(0, 0); }
+      50%  { transform: scale(1.08) translate(-2%, 3%); }
+      100% { transform: scale(1) translate(2%, -2%); }
+    }
+
+    /* ---------- HUD 主体容器 ---------- */
+    .hud-shell {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      max-width: 860px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    /* ---------- 基础液态玻璃面板 ---------- */
+    .lg-panel {
+      position: relative;
+      background: linear-gradient(165deg, rgb(255 255 255 / 0.12), rgb(255 255 255 / 0.04) 58%, rgb(8 16 32 / 0.22));
+      backdrop-filter: var(--lg-blur);
+      -webkit-backdrop-filter: var(--lg-blur);
+      border: 1px solid var(--lg-glass-border);
+      border-radius: 20px;
+      padding: 20px;
+      box-shadow:
+        0 12px 40px rgba(0, 0, 0, 0.4),
+        inset 0 1px 1px var(--lg-glass-highlight);
+      transition: border-color 0.3s ease, box-shadow 0.3s ease;
+      overflow: hidden;
+    }
+
+    /* ---------- 动态菲涅尔边缘光 ---------- */
+    .lg-fresnel-rim {
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      pointer-events: none;
+      padding: 1.5px;
+      background: radial-gradient(240px circle at var(--fx, 50%) var(--fy, 50%), rgba(255,255,255,0.95), var(--lg-accent-cyan) 30%, transparent 70%);
+      -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      -webkit-mask-composite: xor;
+      mask-composite: exclude;
+      opacity: 0;
+      transition: opacity 0.35s ease;
+      z-index: 3;
+    }
+    .lg-panel:hover .lg-fresnel-rim { opacity: 1; }
+
+    /* ---------- 顶部标题 ---------- */
+    .hud-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+    .hud-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .hud-logo { width: 38px; height: 38px; flex: none; }
+    .hud-title {
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      background: linear-gradient(110deg, #fff 30%, var(--lg-accent-cyan) 90%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .hud-subtitle {
+      font-size: 12px;
+      color: var(--lg-fg-3);
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+    .header-badges {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .hud-pill {
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.055);
+      color: var(--lg-fg-2);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+      transition: color 0.35s ease, border-color 0.35s ease, background 0.35s ease;
+    }
+    .motion-pill[data-paused="true"] {
+      color: var(--state-connecting);
+      border-color: color-mix(in oklch, var(--state-connecting) 34%, transparent);
+      background: color-mix(in oklch, var(--state-connecting) 10%, transparent);
+    }
+
+    /* ---------- 真实状态条（只改颜色与读数，不产生写入） ---------- */
+    .agent-status-bar {
+      --status-color: var(--state-idle);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 14px;
+      padding: 10px 16px;
+      font-size: 13px;
+      transition: border-color 0.35s ease, background 0.35s ease;
+    }
+    .agent-status-bar[data-state="thinking"] { --status-color: var(--state-thinking); }
+    .agent-status-bar[data-state="streaming"] { --status-color: var(--state-streaming); }
+    .agent-status-bar[data-state="done"] { --status-color: var(--state-done); }
+    .agent-status-bar[data-state="connecting"] { --status-color: var(--state-connecting); }
+    .agent-status-bar[data-state="heat"] { --status-color: var(--state-heat); }
+    .agent-status-bar[data-state="offline"] { --status-color: var(--state-offline); }
+    .status-indicator {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .fluid-dot {
+      width: 10px;
+      height: 10px;
+      flex: none;
+      border-radius: 50%;
+      background: var(--status-color);
+      box-shadow: 0 0 12px color-mix(in oklch, var(--status-color) 52%, transparent);
+      position: relative;
+      transition: background-color 0.35s ease, box-shadow 0.35s ease;
+    }
+    .fluid-dot::after {
+      content: '';
+      position: absolute;
+      inset: -4px;
+      border-radius: 50%;
+      border: 1.5px solid var(--status-color);
+      display: none;
+      animation: fluid-pulse 2s cubic-bezier(0.24, 0, 0.38, 1) infinite;
+    }
+    .agent-status-bar:is([data-state="thinking"], [data-state="streaming"], [data-state="connecting"], [data-state="heat"]) .fluid-dot::after {
+      display: block;
+    }
+    @keyframes fluid-pulse {
+      0%   { transform: scale(0.6); opacity: 1; }
+      100% { transform: scale(2.4); opacity: 0; }
+    }
+    .status-text {
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      color: var(--status-color);
+      transition: color 0.35s ease;
+    }
+    .session-meta { color: var(--lg-fg-3); font-size: 12px; white-space: nowrap; }
+    .session-meta code { color: var(--state-idle); font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
+
+    /* ---------- 四个真实指标卡 ---------- */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 14px;
+    }
+    .stat-card {
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .stat-label {
+      font-size: 12px;
+      color: var(--lg-fg-3);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+    .stat-value {
+      font-size: 26px;
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums;
+      line-height: 1.25;
+    }
+    .stat-number[data-unavailable="true"] { color: var(--lg-fg-3); }
+    .stat-unit { color: var(--lg-fg-2); font-size: 14px; font-weight: 400; }
+    .stat-meta {
+      font-size: 12px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-height: 18px;
+      transition: color 0.35s ease;
+    }
+    .meta-up { color: var(--state-done); }
+    .meta-note { color: var(--lg-fg-3); font-weight: 500; }
+    .icon {
+      width: 1.15em;
+      height: 1.15em;
+      flex: none;
+      vertical-align: -0.18em;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.5;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .icon > * { vector-effect: non-scaling-stroke; }
+
+    /* ---------- 3D 玻璃物理厚度卡片 + 凝结水珠 ---------- */
+    .lg-panel.tilt-card {
+      padding-inline: 28px;
+      perspective: 1000px;
+      transform-style: preserve-3d;
+      transition: transform 0.15s ease-out;
+      cursor: default;
+    }
+    .tilt-inner {
+      transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+      transform-style: preserve-3d;
+      transition: transform 0.15s ease-out;
+    }
+    .depth-layer-front { transform: translateZ(24px); }
+    .droplet-container {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 2;
+    }
+    .droplet-lane {
+      position: absolute;
+      inset: 0 0 0 auto;
+      width: 28px;
+    }
+    .droplet {
+      --size: 8px;
+      position: absolute;
+      width: var(--size);
+      height: calc(var(--size) * 1.08);
+      translate: -50% -50%;
+      transform-origin: 50% 75%;
+      transition: border-radius 0.18s ease;
+      border-radius: 50% 50% 48% 52% / 44% 44% 56% 56%;
+      background:
+        radial-gradient(circle at 32% 25%, rgb(255 255 255 / 0.94), transparent 14%),
+        radial-gradient(ellipse 78% 44% at 52% 85%, rgb(186 234 255 / 0.47), transparent 72%),
+        linear-gradient(168deg, rgb(2 8 18 / 0.65), rgb(11 26 42 / 0.12) 75%, transparent);
+      box-shadow:
+        inset 0 1px 1.5px rgb(0 0 0 / 0.48),
+        inset 0 -1px 1.5px rgb(200 240 255 / 0.42),
+        0 2px 3px rgb(0 0 0 / 0.42),
+        0 3px 4px rgb(140 220 255 / 0.18);
+    }
+    .droplet.is-micro {
+      box-shadow: inset 0 0.5px 1px rgb(0 0 0 / 0.35), inset 0 -0.7px 1px rgb(200 240 255 / 0.38);
+    }
+    #slidingDroplet { left: 15px; top: 17px; --size: 11px; }
+    .droplet.is-sliding {
+      border-radius: 44% 44% 52% 52% / 68% 68% 32% 32%;
+      will-change: transform, opacity;
+    }
+    .droplet-effect { position: absolute; inset: 0; }
+    .wet-trail {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+      fill: none;
+      stroke-linecap: round;
+    }
+    .wet-trail-edge { stroke: rgb(185 232 255 / 0.18); stroke-width: 2.2; }
+    .wet-trail-core { stroke: rgb(4 15 27 / 0.36); stroke-width: 1.4; }
+    .panel-heading {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 6px 12px;
+      margin-bottom: 10px;
+    }
+    .task-title { font-size: 16px; font-weight: 700; }
+    .task-badge {
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      letter-spacing: 0.05em;
+      color: var(--badge-color, var(--state-idle));
+      background: color-mix(in oklch, var(--badge-color, var(--state-idle)) 12%, transparent);
+      border: 1px solid color-mix(in oklch, var(--badge-color, var(--state-idle)) 30%, transparent);
+      transition: color 0.35s ease, background 0.35s ease, border-color 0.35s ease;
+    }
+    .tilt-card[data-state="thinking"] .task-badge { --badge-color: var(--state-thinking); }
+    .tilt-card[data-state="streaming"] .task-badge { --badge-color: var(--state-streaming); }
+    .tilt-card[data-state="done"] .task-badge { --badge-color: var(--state-done); }
+    .tilt-card[data-state="connecting"] .task-badge { --badge-color: var(--state-connecting); }
+    .tilt-card[data-state="heat"] .task-badge { --badge-color: var(--state-heat); }
+    .tilt-card[data-state="offline"] .task-badge { --badge-color: var(--state-offline); }
+    .task-description {
+      font-size: 13.5px;
+      line-height: 1.6;
+      color: var(--lg-fg-2);
+    }
+    .hero-detail {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 10px;
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid rgba(255, 255, 255, 0.09);
+      color: var(--lg-fg-3);
+      font-size: 12px;
+    }
+    .detail-chip {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.045);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .detail-chip b {
+      color: var(--lg-fg-2);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+    .detail-hint { margin-left: auto; }
+    .hud-note {
+      text-align: center;
+      font-size: 11.5px;
+      letter-spacing: 0.03em;
+      color: var(--lg-fg-3);
+      opacity: 0.86;
+    }
+
+    /* ---------- 暂停动效：只冻结视觉，读数和状态颜色继续更新 ---------- */
+    html[data-motion="paused"] .caustics-layer { animation-play-state: paused; }
+    html[data-motion="paused"] .agent-status-bar .fluid-dot::after { display: none !important; }
+    html[data-motion="paused"] .lg-fresnel-rim { opacity: 0 !important; transition: none !important; }
+    html[data-motion="paused"] .fluid-dot,
+    html[data-motion="paused"] .status-text,
+    html[data-motion="paused"] .task-badge,
+    html[data-motion="paused"] .stat-meta,
+    html[data-motion="paused"] .hud-pill { transition: none !important; }
+    html[data-motion="paused"] .tilt-inner { transform: none !important; transition: none !important; }
+
+    /* ---------- 窄宽度适配 ---------- */
+    @media (max-width: 560px) {
+      body { padding: 14px 10px; }
+      .hud-shell { gap: 14px; }
+      .lg-panel { padding: 16px; border-radius: 16px; }
+      .hud-title { font-size: 17px; }
+      .hud-subtitle { font-size: 11px; }
+      .hud-pill { padding: 5px 10px; font-size: 11px; }
+      .lg-panel.tilt-card { padding-inline: 20px; }
+      .agent-status-bar { flex-direction: column; align-items: flex-start; gap: 6px; }
+      .session-meta { white-space: normal; }
+      .detail-hint { margin-left: 0; }
+    }
+
+    /* ---------- 尊重系统“减少动态效果” ---------- */
+    @media (prefers-reduced-motion: reduce) {
+      .caustics-layer { animation: none !important; }
+      .fluid-dot::after { animation: none !important; display: none !important; }
+      * { transition-duration: 0.01ms !important; }
+    }
+  </style>
+  <script src="../motion-preference.js"></script>
+</head>
+<body data-connection="connecting">
+  <div class="caustics-layer" aria-hidden="true"></div>
+
+  <main class="hud-shell" aria-label="Liquid AI HUD 只读状态">
+    <header class="lg-panel hud-header">
+      <div class="lg-fresnel-rim" aria-hidden="true"></div>
+      <div class="hud-title-wrap">
+        <img class="hud-logo" src="../favicon.svg" alt="" width="38" height="38">
+        <div>
+          <h1 class="hud-title">Liquid AI HUD</h1>
+          <p class="hud-subtitle">DSH · Real-time Fluid Status</p>
+        </div>
+      </div>
+      <div class="header-badges">
+        <span class="hud-pill">只读 HUD</span>
+        <span class="hud-pill motion-pill" id="motionBadge" data-paused="false">动效运行中</span>
+      </div>
+    </header>
+
+    <div class="agent-status-bar" id="statusBar" data-state="connecting" role="status" aria-live="polite">
+      <div class="status-indicator">
+        <div class="fluid-dot" aria-hidden="true"></div>
+        <span class="status-text" id="statusText">正在连接 DSH daemon…</span>
+      </div>
+      <div class="session-meta">只读订阅 · <code id="sourceLabel">127.0.0.1:17861</code></div>
+    </div>
+
+    <div class="stats-grid" aria-label="daemon 实时读数">
+      <article class="lg-panel stat-card">
+        <div class="lg-fresnel-rim" aria-hidden="true"></div>
+        <div class="stat-label">累计估算 Tokens</div>
+        <div class="stat-value"><span class="stat-number" id="tokensValue" data-field="tokensTotal" data-unavailable="true">—</span> <span class="stat-unit">tokens</span></div>
+        <div class="stat-meta meta-note">累计估算 · 非额度余额</div>
+      </article>
+
+      <article class="lg-panel stat-card">
+        <div class="lg-fresnel-rim" aria-hidden="true"></div>
+        <div class="stat-label">吞吐速率 · Speed</div>
+        <div class="stat-value"><span class="stat-number" id="tpsValue" data-field="tps" data-unavailable="true">—</span> <span class="stat-unit">t/s</span></div>
+        <div class="stat-meta meta-note" id="tpsMeta">等待 DSH 活动</div>
+      </article>
+
+      <article class="lg-panel stat-card">
+        <div class="lg-fresnel-rim" aria-hidden="true"></div>
+        <div class="stat-label">排队深度 · Queue</div>
+        <div class="stat-value"><span class="stat-number" id="queueValue" data-field="queue" data-unavailable="true">—</span> <span class="stat-unit">queue</span></div>
+        <div class="stat-meta meta-note">待处理深度 · 非活跃 Agent 数</div>
+      </article>
+
+      <article class="lg-panel stat-card">
+        <div class="lg-fresnel-rim" aria-hidden="true"></div>
+        <div class="stat-label">GPU 温度 · Thermal</div>
+        <div class="stat-value"><span class="stat-number" id="tempValue" data-field="temp" data-unavailable="true">—</span> <span class="stat-unit">°C</span></div>
+        <div class="stat-meta meta-note" id="tempMeta">等待温度读数</div>
+      </article>
+    </div>
+
+    <section class="lg-panel tilt-card" id="stateCard" data-state="connecting" aria-labelledby="heroTitle">
+      <div class="lg-fresnel-rim" aria-hidden="true"></div>
+      <div class="droplet-container" id="dropletLayer" aria-hidden="true">
+        <div class="droplet-lane" id="dropletLane">
+          <div class="droplet" id="slidingDroplet"></div>
+        </div>
+      </div>
+      <div class="tilt-inner depth-layer-front">
+        <div class="panel-heading">
+          <h2 class="task-title" id="heroTitle">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7c3-4 6 4 9 0s6 4 9 0M3 12c3-4 6 4 9 0s6 4 9 0M3 17c3-4 6 4 9 0s6 4 9 0"/></svg>
+            <span id="heroTitleText">当前状态：连接中</span>
+          </h2>
+          <span class="task-badge" id="stateBadge">CONNECTING</span>
+        </div>
+        <p class="task-description" id="heroDescription">正在等待 DSH daemon 的只读事件流。</p>
+        <div class="hero-detail">
+          <span class="detail-chip">热层 <b id="heatValue" data-field="heat" data-unavailable="true">—</b></span>
+          <span class="detail-chip">状态来源 <b>DSH daemon</b></span>
+          <span class="detail-hint">水滴是装饰动效，不表示数据</span>
+        </div>
+      </div>
+    </section>
+
+    <p class="hud-note">只读订阅 · 断线会清空旧读数并自动重连 · 动效开关位于 Antigravity Aux Pane</p>
+  </main>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const $ = (sel, root = document) => root.querySelector(sel);
+      const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+      const STATE_NAMES = new Set(['idle', 'thinking', 'streaming', 'done']);
+      const DAEMON = (new URLSearchParams(location.search).get('daemon') || 'http://127.0.0.1:17861').replace(/\/+$/, '');
+      const OFFLINE_AFTER = 4000;
+      const motionPreference = window.LiquidHudMotion;
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+      const numberFormat = new Intl.NumberFormat('en-US');
+      const bootAt = Date.now();
+
+      const live = {
+        es: null,
+        connected: false,
+        offline: false,
+        lastAt: 0,
+        snapshot: null,
+        retries: 0,
+      };
+
+      const els = {
+        motionBadge: $('#motionBadge'),
+        statusBar: $('#statusBar'),
+        statusText: $('#statusText'),
+        sourceLabel: $('#sourceLabel'),
+        tokens: $('#tokensValue'),
+        tps: $('#tpsValue'),
+        tpsMeta: $('#tpsMeta'),
+        queue: $('#queueValue'),
+        temp: $('#tempValue'),
+        tempMeta: $('#tempMeta'),
+        stateCard: $('#stateCard'),
+        heroTitle: $('#heroTitleText'),
+        heroDescription: $('#heroDescription'),
+        stateBadge: $('#stateBadge'),
+        heat: $('#heatValue'),
+        panels: $$('.lg-panel'),
+      };
+
+      els.sourceLabel.textContent = DAEMON.replace(/^https?:\/\//, '');
+
+      let motionPaused = motionPreference.isPaused();
+      let lastRawState = null;
+
+      /* ---------- 只读状态渲染 ---------- */
+
+      const VIEWS = {
+        connecting: {
+          status: '正在连接 DSH daemon…',
+          hero: '连接中',
+          description: '正在等待 DSH daemon 的只读事件流。',
+          badge: 'CONNECTING',
+          connection: 'connecting',
+        },
+        offline: {
+          status: 'daemon 离线 · 正在自动重连',
+          hero: '已离线',
+          description: '与 daemon 的连接已断开。旧读数已清空，正在自动重连。',
+          badge: 'OFFLINE',
+          connection: 'offline',
+        },
+        idle: {
+          status: 'AI 状态：已就绪',
+          hero: '待机',
+          description: '水面安静。等待 DSH 的下一次活动。',
+          badge: 'IDLE',
+          connection: 'live',
+        },
+        thinking: {
+          status: 'AI 状态：正在思考',
+          hero: '思考',
+          description: 'DSH 正在思考，液态动效缓缓聚拢。',
+          badge: 'THINKING',
+          connection: 'live',
+        },
+        streaming: {
+          status: 'AI 状态：正在流式输出',
+          hero: '流式输出',
+          description: 'DSH 正在流式输出，吞吐驱动着水面的节奏。',
+          badge: 'STREAMING',
+          connection: 'live',
+        },
+        stalled: {
+          status: 'AI 状态：输出停滞',
+          hero: '输出停滞',
+          description: '暂未收到新的 token，水流冻结，状态转为暖色提醒。',
+          badge: 'STALLED',
+          connection: 'live',
+        },
+        done: {
+          status: 'AI 状态：本轮完成',
+          hero: '完成',
+          description: '本轮输出已收束，水面逐渐平静。',
+          badge: 'DONE',
+          connection: 'live',
+        },
+      };
+
+      function renderView(tone) {
+        const view = VIEWS[tone];
+        els.statusBar.dataset.state = tone === 'stalled' ? 'heat' : tone;
+        els.stateCard.dataset.state = tone === 'stalled' ? 'heat' : tone;
+        document.body.dataset.connection = view.connection;
+        els.statusText.textContent = view.status;
+        els.heroTitle.textContent = '当前状态：' + view.hero;
+        els.heroDescription.textContent = view.description;
+        els.stateBadge.textContent = view.badge;
+      }
+
+      function finiteNumber(value, { integer = false, min = 0 } = {}) {
+        if (typeof value !== 'number' || !Number.isFinite(value) || value < min) return null;
+        return integer ? Math.round(value) : value;
+      }
+
+      function setReading(element, value, display) {
+        const unavailable = value === null;
+        element.textContent = unavailable ? '—' : display(value);
+        element.dataset.unavailable = String(unavailable);
+      }
+
+      function setMeta(element, text, tone) {
+        element.textContent = text;
+        element.className = 'stat-meta ' + (tone === 'up' ? 'meta-up' : 'meta-note');
+      }
+
+      function shortGpuName(name) {
+        if (!name) return 'GPU';
+        const short = String(name)
+          .replace(/^NVIDIA\s+/i, '')
+          .replace(/^GeForce\s+/i, '')
+          .replace(/\s*Laptop GPU$/i, '')
+          .trim();
+        return short || 'GPU';
+      }
+
+      function clearReadings() {
+        setReading(els.tokens, null, String);
+        setReading(els.tps, null, String);
+        setReading(els.queue, null, String);
+        setReading(els.temp, null, String);
+        setReading(els.heat, null, String);
+        setMeta(els.tpsMeta, '等待重新连接', 'note');
+        setMeta(els.tempMeta, '无有效温度读数', 'note');
+      }
+
+      function applySnapshot(snapshot) {
+        if (!snapshot || typeof snapshot !== 'object' || !STATE_NAMES.has(snapshot.state)) return;
+
+        live.lastAt = Date.now();
+        live.connected = true;
+        live.offline = false;
+        live.snapshot = snapshot;
+
+        const tokens = finiteNumber(snapshot.tokensTotal, { integer: true });
+        const tps = finiteNumber(snapshot.tps);
+        const queue = finiteNumber(snapshot.queue, { integer: true });
+        const heat = finiteNumber(snapshot.heat);
+
+        setReading(els.tokens, tokens, (value) => numberFormat.format(value));
+        setReading(els.tps, tps, (value) => String(Math.round(value * 10) / 10));
+        setReading(els.queue, queue, (value) => String(value));
+        setReading(els.heat, heat, (value) => Math.round(Math.min(1, value) * 100) + '%');
+
+        if (tps === null) {
+          setMeta(els.tpsMeta, '暂无吞吐数据', 'note');
+        } else if (tps > 0) {
+          setMeta(els.tpsMeta, '当前吞吐速率', 'up');
+        } else {
+          setMeta(els.tpsMeta, '当前无吞吐', 'note');
+        }
+
+        const gpu = snapshot.gpu && typeof snapshot.gpu === 'object' ? snapshot.gpu : null;
+        const gpuTemp = gpu && gpu.ok === true ? finiteNumber(gpu.tempC) : null;
+        const reportTemp = finiteNumber(snapshot.temp);
+        const temp = gpuTemp !== null ? gpuTemp : reportTemp;
+        setReading(els.temp, temp, (value) => String(Math.round(value)));
+        if (temp === null) {
+          setMeta(els.tempMeta, '无有效温度读数', 'note');
+        } else if (gpuTemp !== null) {
+          setMeta(els.tempMeta, shortGpuName(gpu.name) + ' · GPU 采样', 'up');
+        } else {
+          setMeta(els.tempMeta, '应用上报温度', 'up');
+        }
+
+        const state = snapshot.state;
+        const stalled = state === 'streaming' && Boolean(snapshot.stalled);
+        const previousRawState = lastRawState;
+        lastRawState = state;
+        renderView(stalled ? 'stalled' : state);
+
+        if (state === 'streaming' && !stalled && previousRawState !== 'streaming') {
+          startDrop();
+        }
+      }
+
+      function goOffline() {
+        if (live.offline) return;
+        live.offline = true;
+        live.connected = false;
+        live.snapshot = null;
+        lastRawState = null;
+        clearReadings();
+        renderView('offline');
+        stopRain();
+      }
+
+      function stepLive(now) {
+        if (live.offline) return;
+        if (live.lastAt && now - live.lastAt <= OFFLINE_AFTER) return;
+        if (!live.lastAt && now - bootAt < OFFLINE_AFTER) return;
+        goOffline();
+      }
+
+      function scheduleReconnect() {
+        live.retries += 1;
+        const delay = Math.min(10000, 500 * Math.pow(2, live.retries));
+        window.setTimeout(connectLive, delay);
+      }
+
+      function handleEvent(event) {
+        let snapshot;
+        try {
+          snapshot = JSON.parse(event.data);
+        } catch (_) {
+          return;
+        }
+        live.retries = 0;
+        applySnapshot(snapshot);
+      }
+
+      function connectLive() {
+        if (live.es && live.es.readyState !== EventSource.CLOSED) return;
+        let es;
+        try {
+          es = new EventSource(DAEMON + '/events');
+        } catch (_) {
+          scheduleReconnect();
+          return;
+        }
+        live.es = es;
+        es.addEventListener('init', handleEvent);
+        es.addEventListener('snapshot', handleEvent);
+        es.onopen = () => { live.connected = true; };
+        es.onerror = () => {
+          live.connected = false;
+          if (es.readyState === EventSource.CLOSED) {
+            live.es = null;
+            scheduleReconnect();
+          }
+        };
+      }
+
+      /* ---------- 装饰雨滴：仅在真实进入流式输出时落下 ---------- */
+
+      const dropletLayer = $('#dropletLayer');
+      const dropletLane = $('#dropletLane');
+      const droplet = $('#slidingDroplet');
+      const activeRuns = new Set();
+      const returningAnimations = new Set();
+      let sliding = false;
+
+      function makeBead(parent, size, x, y) {
+        const bead = document.createElement('div');
+        bead.className = size <= 4 ? 'droplet is-micro' : 'droplet';
+        bead.style.setProperty('--size', size + 'px');
+        bead.style.left = x;
+        bead.style.top = y;
+        parent.append(bead);
+        return bead;
+      }
+
+      let seed = 348;
+      function random() {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        return seed / 2 ** 32;
+      }
+
+      // 大珠留在侧边，顶部和底部只分布微珠。
+      for (let i = 0; i < 20; i += 1) {
+        const side = i % 4;
+        const along = (Math.floor(i / 4) * 18 + 10 + random() * 5).toFixed(1) + '%';
+        const edge = 6 + Math.floor(random() * 4);
+        const vertical = side === 0 || side === 2;
+        const across = side < 2 ? edge + 'px' : 'calc(100% - ' + edge + 'px)';
+        const size = vertical && i % 3 !== 0 ? 5 + Math.floor(random() * 4) : 2 + Math.floor(random() * 3);
+        makeBead(dropletLayer, size, vertical ? across : along, vertical ? along : across);
+      }
+      const mergeBeads = [30, 64].map((y) => makeBead(dropletLane, 3, '15px', y + '%'));
+
+      function cancelRainReturns() {
+        for (const animation of Array.from(returningAnimations)) {
+          animation.onfinish = null;
+          try { animation.cancel(); } catch (_) { /* already gone */ }
+        }
+        returningAnimations.clear();
+      }
+
+      function resetDroplet(animateReturn) {
+        sliding = false;
+        droplet.classList.remove('is-sliding');
+        droplet.style.removeProperty('transform');
+        droplet.style.removeProperty('opacity');
+        for (const bead of mergeBeads) {
+          bead.hidden = false;
+          bead.style.removeProperty('opacity');
+        }
+        if (!animateReturn || motionPaused || reducedMotion.matches) return;
+
+        [droplet, ...mergeBeads].forEach((bead, index) => {
+          const animation = bead.animate([{ opacity: 0 }, { opacity: 1 }], {
+            duration: 700,
+            delay: index * 100,
+            easing: 'ease-out',
+            fill: 'backwards',
+          });
+          returningAnimations.add(animation);
+          animation.onfinish = () => returningAnimations.delete(animation);
+        });
+      }
+
+      function stopRain() {
+        cancelRainReturns();
+        for (const abort of Array.from(activeRuns)) abort();
+        resetDroplet(false);
+      }
+
+      function startDrop() {
+        if (motionPaused || reducedMotion.matches || sliding) return;
+        cancelRainReturns();
+        sliding = true;
+        droplet.classList.add('is-sliding');
+
+        const effect = document.createElement('div');
+        effect.className = 'droplet-effect';
+        const trail = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        trail.classList.add('wet-trail');
+        const paths = ['edge', 'core'].map((part) => {
+          const path = document.createElementNS(trail.namespaceURI, 'path');
+          path.classList.add('wet-trail-' + part);
+          trail.append(path);
+          return path;
+        });
+        effect.append(trail);
+        dropletLane.prepend(effect);
+
+        const residuals = new Map();
+        const residualPositions = [0.22, 0.40, 0.58, 0.76];
+        let length = 0;
+        let distance = 0;
+        let stretch = 1;
+        let size = 11;
+        let frameId = 0;
+        let fade = null;
+        let observer = null;
+        let moving = true;
+
+        function abort() {
+          moving = false;
+          cancelAnimationFrame(frameId);
+          if (fade) {
+            fade.onfinish = null;
+            try { fade.cancel(); } catch (_) { /* already gone */ }
+          }
+          observer?.disconnect();
+          effect.remove();
+          activeRuns.delete(abort);
+          resetDroplet(false);
+        }
+        activeRuns.add(abort);
+
+        function positionResidual(bead, position) {
+          const mark = paths[0].getPointAtLength(length * position);
+          bead.style.left = mark.x + 'px';
+          bead.style.top = mark.y + 'px';
+        }
+
+        function paintPath() {
+          for (const path of paths) {
+            path.style.visibility = distance > 0 ? 'visible' : 'hidden';
+            path.style.strokeDasharray = (length * distance) + ' ' + length;
+          }
+          if (moving) {
+            const point = paths[0].getPointAtLength(length * distance);
+            const scale = size / 11;
+            droplet.style.transform = 'translate(' + (point.x - 15) + 'px, ' + (point.y - 17) + 'px) scale(' + (scale / stretch) + ', ' + (scale * stretch) + ')';
+          }
+        }
+
+        function resizePath() {
+          const height = dropletLane.clientHeight;
+          const curve = 'M15 17 C 16 27, 20 ' + (height * 0.36) + ', 16 ' + (height * 0.48) +
+            ' S 12 ' + (height * 0.78) + ', 16 ' + (height - 8);
+          for (const path of paths) path.setAttribute('d', curve);
+          length = paths[0].getTotalLength();
+          residuals.forEach((bead, position) => positionResidual(bead, position));
+          paintPath();
+        }
+
+        function finishRun() {
+          cancelAnimationFrame(frameId);
+          observer?.disconnect();
+          effect.remove();
+          activeRuns.delete(abort);
+        }
+
+        observer = new ResizeObserver(resizePath);
+        resizePath();
+        observer.observe(dropletLane);
+
+        const start = performance.now();
+        const smooth = (t) => t * t * (3 - 2 * t);
+        function frame(now) {
+          const t = Math.min((now - start) / 2800, 1);
+          distance = 0;
+          stretch = 1;
+          if (t < 0.12) {
+            stretch += smooth(t / 0.12) * 0.13;
+          } else if (t < 0.42) {
+            distance = 0.43 * smooth((t - 0.12) / 0.30);
+            stretch = 1.13 + 0.22 * Math.sin(Math.PI * (t - 0.12) / 0.30);
+          } else if (t < 0.58) {
+            distance = 0.43 + 0.02 * smooth((t - 0.42) / 0.16);
+            stretch = 1.13 - 0.22 * Math.sin(Math.PI * (t - 0.42) / 0.16);
+          } else {
+            distance = 0.45 + 0.55 * smooth((t - 0.58) / 0.42);
+            stretch = 1.13 + 0.18 * Math.sin(Math.PI * (t - 0.58) / 0.42);
+          }
+          const point = paths[0].getPointAtLength(length * distance);
+          for (const bead of mergeBeads) {
+            const dy = point.y - bead.offsetTop;
+            if (!bead.hidden && dy >= 0 && dy < 10 && Math.abs(point.x - bead.offsetLeft) < 8) {
+              bead.hidden = true;
+              size += 0.6;
+            }
+          }
+          for (const position of residualPositions) {
+            if (distance < position || residuals.has(position)) continue;
+            const bead = makeBead(effect, 2.5, '0px', '0px');
+            residuals.set(position, bead);
+            positionResidual(bead, position);
+          }
+          paintPath();
+          droplet.style.opacity = String(Math.min(1, (1 - t) * 8));
+
+          if (t < 1) {
+            frameId = requestAnimationFrame(frame);
+          } else {
+            moving = false;
+            fade = effect.animate([{ opacity: 1 }, { opacity: 0 }], 2900);
+            fade.onfinish = finishRun;
+            resetDroplet(true);
+          }
+        }
+        frameId = requestAnimationFrame(frame);
+      }
+
+      /* ---------- 动效偏好：只影响视觉，不影响上面的采集与重连 ---------- */
+
+      function resetTilt() {
+        els.stateCard.style.removeProperty('--rx');
+        els.stateCard.style.removeProperty('--ry');
+      }
+
+      function resetRims() {
+        for (const panel of els.panels) {
+          panel.style.removeProperty('--fx');
+          panel.style.removeProperty('--fy');
+        }
+      }
+
+      function canAnimate() {
+        return !motionPaused && !reducedMotion.matches;
+      }
+
+      for (const panel of els.panels) {
+        panel.addEventListener('mousemove', (event) => {
+          if (!canAnimate()) return;
+          const rect = panel.getBoundingClientRect();
+          panel.style.setProperty('--fx', (event.clientX - rect.left) + 'px');
+          panel.style.setProperty('--fy', (event.clientY - rect.top) + 'px');
+        });
+      }
+
+      els.stateCard.addEventListener('mousemove', (event) => {
+        if (!canAnimate()) return;
+        const rect = els.stateCard.getBoundingClientRect();
+        const x = (event.clientX - rect.left) / rect.width - 0.5;
+        const y = (event.clientY - rect.top) / rect.height - 0.5;
+        els.stateCard.style.setProperty('--ry', (x * 12) + 'deg');
+        els.stateCard.style.setProperty('--rx', (-y * 12) + 'deg');
+      });
+      els.stateCard.addEventListener('mouseleave', resetTilt);
+
+      reducedMotion.addEventListener('change', () => {
+        if (reducedMotion.matches) {
+          stopRain();
+          resetTilt();
+          resetRims();
+        }
+      });
+
+      motionPreference.subscribe((paused) => {
+        motionPaused = Boolean(paused);
+        els.motionBadge.dataset.paused = String(motionPaused);
+        els.motionBadge.textContent = motionPaused ? '动效已暂停 · 数据仍更新' : '动效运行中';
+        if (motionPaused) {
+          stopRain();
+          resetTilt();
+          resetRims();
+        }
+      });
+
+      /* ---------- 启动：SSE 与离线看门狗独立于动效偏好 ---------- */
+
+      clearReadings();
+      renderView('connecting');
+      connectLive();
+      window.setInterval(() => stepLive(Date.now()), 250);
+      window.addEventListener('beforeunload', () => {
+        if (live.es) live.es.close();
+      });
+
+      // Read-only snapshot for local screenshot/probe tooling.
+      window.__qHud = Object.freeze({
+        live,
+        get paused() { return motionPaused; },
+        get state() { return lastRawState; },
+      });
+    })();
+  </script>
+</body>
+</html>
