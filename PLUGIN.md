@@ -84,9 +84,17 @@ PORT=4200 node server.mjs
 node --check sidecars/liquid_hud/server.mjs
 PORT=4201 node sidecars/liquid_hud/server.mjs &
 curl -I http://127.0.0.1:4201/                 # 200
+curl -I http://127.0.0.1:4201/q/               # 200，独立只读 Q 页
 curl -I "http://127.0.0.1:4201/?cache=1"       # 200（查询串不再 404）
 curl -I --path-as-is http://127.0.0.1:4201/../server.mjs   # 403
 ```
+
+## 真实桌面核验边界（2026-12-26）
+
+- 在真实 Chrome 桌面窗口内验证了 Q 页消费真实 DSH 活动，以及根动效开关与 Q 页的同源同步：暂停后 Q 页显示「动效已暂停 · 数据仍更新」，tokens 继续增长且与 daemon 快照一致；恢复后回到运行中。
+- 该次 daemon 的 `nvidia-smi` 子进程受会话沙箱阻断，Q 页显示 `—`；GPU 真机读数仅以此前正常终端下的记录为准。
+- **没有在真实 Antigravity Aux Pane 内完成独立渲染/点击核验**：这次未获得 Antigravity 桌面应用的操作授权。Chrome 同源标签的结果只证明 sidecar 根页面与 Q 页的真实浏览器行为，不能证明 Antigravity 宿主实际嵌入效果。
+- 仓库外的 `D:\dsh-buliding\liquid-ai-hud-q-evidence\` 保存了真实桌面截图与记录；无头截图只用于布局与交互回归。
 
 ## 📄 License
 

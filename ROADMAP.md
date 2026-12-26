@@ -12,7 +12,7 @@
 | 2 | 真实数据闭环 | 已完成。真实 DSH 长回答的 `streaming`、数值与不可用读数、断线清零和自动重连均已验收；检查点为 `de6e75b`。 |
 | 3 | 选定正式页面 | 已完成（2026-12-26）：选择 Q 版。正式页保持独立可见，使用已验收的 Q 版视觉，接同一套 daemon 数据；Antigravity Aux Pane 侧栏只作为动效开关，不承担新的数据读写。 |
 | 4 | 视觉落地 | 已完成（2026-12-26）：Q 版成为独立只读正式页，接现有 daemon 的 `/events`；侧栏只保留同源动效开关。已实测暂停/恢复不影响 SSE、状态颜色、离线清零和自动重连。 |
-| 5 | 发布收尾 | 未开始。按届时单独确认的范围整理提交与发布，不提前推送或扩大范围。 |
+| 5 | 发布收尾 | 已完成（2026-12-26）：完成真实桌面核验与文档收尾，并把全部本地提交同步到 `origin/main`；未创建版本标签或 GitHub Release。真实 Antigravity Aux Pane 内嵌仍是单独记录的未实测宿主边界，不把 Chrome 结果当成已验证。 |
 
 ### 正式页已确定的边界（2026-12-26）
 
@@ -28,6 +28,15 @@
 - **侧栏**：`sidecars/liquid_hud/web/index.html` 只保留一个动效开关，不读取或写入 HUD 数据。`web/motion-preference.js` 用同源 `localStorage`（`liquidHud.motion.v1`）和 `BroadcastChannel`（`liquidHud.motion`）同步暂停偏好，并以 `storage` 事件兜底；默认运行，刷新保留，清除本地数据后恢复运行。偏好只在同源页面间共享，目前由 Q 页消费。
 - **暂停边界**：只冻结焦散、状态脉冲、悬停轮廓、倾斜和水滴等视觉动效。SSE 接收、读数刷新、状态颜色、离线看门狗、断线清零和自动重连都由独立的数据路径继续执行。
 - **摘取范围**：`a3f7814`、`626501c`、`1714e0e` 的 Q 版色彩、玻璃质感与雨滴动效已用于正式页；`626501c`、`1714e0e` 对 lab 的调色、焦散丝与颜色过渡改动已落到 `lab/`，主线原有的温度不可用规则保留。没有整支合并预览分支，没有把已验收页面里的假会话、假模型、假 Subagent、模拟按钮或镜头演示带入正式页。
+
+### 发布收尾记录（2026-12-26）
+
+- **真实桌面核验**：在真实 Windows 11 桌面的 Google Chrome 窗口（非无头）中打开现有 sidecar 的 Q 页与根动效开关，同时让已连接的 DSH HUD 插件上报当前 DSH Desktop 会话。Q 页实际显示真实 `thinking`、tokens 与 tps；daemon 日志记录了真实 DSH 上报的 `thinking` / `streaming` / `stalled` 与 tokens 事件。Q 页截图采样到 `thinking` 运行态与暂停态，没有单独截到 `streaming` 帧。
+- **暂停期间的数据连续性**：真实点击开关暂停后，Q 页显示「动效已暂停 · 数据仍更新」，tokens 从第一次采样的 2,694 增至稍后的 2,872；同时 daemon `/api/snapshot` 返回 `tokensTotal: 2872`、`state: thinking`。恢复开关后 Q 页回到「动效运行中」。本轮没有为桌面核验发送任何合成上报，数据来自真实 DSH 会话。
+- **GPU 读数边界**：该次 daemon 由受限会话启动，`nvidia-smi` 子进程报 `spawn EPERM`，GPU 采集连续失败后关闭；Q 页如实显示 `—`，没有假温度。正常终端下的 GPU 真机采集仍是此前记录，不把本次失败写成 GPU 已验证。
+- **Antigravity 宿主边界**：桌面应用访问请求超时，未获准启动或操作 Antigravity，因此没有在真实 Aux Pane 内观察渲染或点击开关。已验证的是同一根页面在真实 Chrome 同源标签中的开关、暂停恢复和跨标签同步；无头截图与 Chrome 实测都不能替代「在 Antigravity 实际界面内」这一宿主专属核验，保留为未实测项。
+- **清理与证据**：真实桌面截图与观察记录保存在仓库外的 `D:\dsh-buliding\liquid-ai-hud-q-evidence\`；验收用 Chrome 窗口、临时 daemon 与 sidecar 已关闭。没有修改 DSH 插件配置、daemon 协议、Antigravity 清单或安装状态。
+- **文档与发布范围**：README 清理了「SDK 未做」、旧阶段参数和过时的「下一步」；PLUGIN 记录当前侧栏/正式页边界与真实核验范围。阶段 1–4 的本地提交随阶段 5 收尾一起快进到 `origin/main`，不创建 tag、GitHub Release 或额外服务。
 
 ## （future）未来方向：Windows 任务栏环境 HUD
 
