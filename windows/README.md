@@ -1,8 +1,8 @@
 # Liquid HUD Windows 宿主
 
-当前为步骤 1（P0 离线布局）。解决方案与原有 Web、daemon 和插件工程独立。需要 Windows x64 和 .NET 8 SDK。仅有 .NET 运行时不能构建。
+当前为 P1.5 诊断和 E-1 骨架。解决方案与原有 Web、daemon 和插件工程独立。需要 Windows x64 和 .NET 8 SDK。仅有 .NET 运行时不能构建。
 
-- **LiquidHud.Windows** 使用 WPF。启动时检查 Dispatcher 线程及 STA 状态，成功返回 0，失败返回 1，随后退出。不创建可见窗口，不注册托盘或任务栏组件，不读取系统布局，不连接 daemon。
+- **LiquidHud.Windows** 使用 WPF。无参数启动时检查 Dispatcher 线程及 STA 状态，成功返回 0，失败返回 1，随后退出。不创建可见窗口，不注册托盘或任务栏组件，不读取系统布局，不连接 daemon。
 - **LiquidHud.Layout** 是仅做几何与时序判定的 net8.0 类库。
 - **LiquidHud.Layout.Tests** 使用 MSTest。覆盖项目边界、合成布局、连续帧与局部 DIP 取整。
 
@@ -50,3 +50,19 @@ Remove-Item Env:LIQUIDHUD_P0_REPORT
 ```
 
 逐例结果见 [P0-report.md](P0-report.md)。这些测试不证明 UI Automation 提供的几何完整，也不验证真实窗口行为。
+
+## 两条独立推进的路线
+
+1. 几何线：P1.5 限时只读诊断 → 人工对照与事件可靠性评审。诊断模式和回放说明见 [Observer](LiquidHud.Observer/README.md)。
+2. 交付线：E-1 托盘面板骨架 → E-2 只读接入及独立交付。即使 A 被永久禁用，E 也要继续可用。
+3. 只有 P1.5 过关、E 已交付、用户另行批准三项全部满足，才可推进 P2 静态覆盖 → P2 呼吸光 → P3 交互与真实数据。当前 P2 锁定。
+
+### E-1 托盘预览
+
+无参数运行仍为步骤 0 无界面自检。仅在需要验证托盘时手动运行：
+
+```powershell
+dotnet .\LiquidHud.Windows\bin\Release\net8.0-windows\LiquidHud.Windows.dll --tray
+```
+
+左键打开，右键菜单可打开或退出。面板按调用点所在屏幕工作区定位，失焦、Esc 或关闭按钮收起。此版本只显示未连接占位，不访问 daemon、不读取任务栏、不依赖 P1.5。当前仅完成编译与无参数启动检查。托盘宿主、键盘可达性、Explorer 重建、跨 DPI 定位和实际数据断线恢复须另行验收。

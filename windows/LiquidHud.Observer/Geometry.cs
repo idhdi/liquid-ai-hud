@@ -9,7 +9,7 @@ internal record Scan(Item[] Items,int Offscreen,int Containers,string? Failure);
 internal static class Geometry
 {
     // Never emit arbitrary automation IDs (application and document identifiers may be embedded).
-    static string SafeId(string id) => id switch
+    internal static string SafeId(string id) => id switch
     {
         "StartButton" or "SearchButton" or "WidgetsButton" or "TaskViewButton" or
         "SearchBox" or "SystemTrayIcon" or "TaskbarFrame" or "TaskbarFrameRepeater" => id,
@@ -17,17 +17,24 @@ internal static class Geometry
         _ => "Other"
     };
 
-    internal static Scan Read(AutomationElement root,Rect bar)
+    internal static Scan Read(AutomationElement root,Rect bar) => Parse(Capture(root),bar);
+
+    internal static AutomationElement Capture(AutomationElement root)
     {
-        var items=new HashSet<Item>();
-        int off=0,containers=0,count=0;
-        string? failure=null;
         var req=new CacheRequest { TreeScope=TreeScope.Subtree,TreeFilter=Automation.ControlViewCondition,
             AutomationElementMode=AutomationElementMode.None };
         req.Add(AutomationElement.ControlTypeProperty);
         req.Add(AutomationElement.AutomationIdProperty);
         req.Add(AutomationElement.IsOffscreenProperty);
         req.Add(AutomationElement.BoundingRectangleProperty);
+        return root.GetUpdatedCache(req);
+    }
+
+    internal static Scan Parse(AutomationElement cache,Rect bar)
+    {
+        var items=new HashSet<Item>();
+        int off=0,containers=0,count=0;
+        string? failure=null;
         bool Visit(AutomationElement node,int depth)
         {
             if(++count>1024 || depth>32) throw new InvalidOperationException();
@@ -58,7 +65,7 @@ internal static class Geometry
             items.Add(new(type.ProgrammaticName.Split('.').Last(),id,box,role));
             return true;
         }
-        Visit(root.GetUpdatedCache(req),0);
+        Visit(cache,0);
         var apps=items.Where(i=>i.Role==Role.Apps).ToArray();
         if(apps.Length>0)
         {

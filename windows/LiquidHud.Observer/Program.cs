@@ -9,7 +9,7 @@ using LiquidHud.Layout;
 
 namespace LiquidHud.Observer;
 
-internal static class Program
+internal static partial class Program
 {
     delegate void EventProc(nint hook,uint code,nint hwnd,int obj,int child,uint thread,uint time);
     [DllImport("user32")] static extern nint SetWinEventHook(uint min,uint max,nint module,EventProc callback,uint pid,uint thread,uint flags);
@@ -37,6 +37,7 @@ internal static class Program
 
     static void Signal(string source,long? eventLag=null)
     {
+        if(diagnosing) { DiagnosticEvent(source,eventLag); return; }
         long detect=Ms;
         lock(Gate)
         {
@@ -54,7 +55,10 @@ internal static class Program
         long lag=unchecked((uint)Environment.TickCount-time);
         if(code==3) Signal("foreground",lag);
         else if(w!=0 && (w==handle || Shell.GetAncestor(w,2)==handle ||
-            (obj==0 && code==0x8000 && w==Shell.PrimaryBar()))) Signal("window",lag);
+            (obj==0 && code==0x8000 && w==Shell.PrimaryBar()))) Signal(diagnosing ? code switch
+            {
+                0x8000=>"create",0x8001=>"destroy",0x8002=>"show",0x8003=>"hide",_=>"location"
+            } : "window",lag);
     }
 
     static void Observe()
@@ -139,6 +143,11 @@ internal static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        if(args.Length==3 && args[0]=="--diagnose")
+        {
+            diagnosing=true;
+            args=args[1..];
+        }
         if(args.Length!=2 || !int.TryParse(args[0],out int seconds) || seconds is < 5 or > 900) return 2;
         if(!Shell.UsePhysicalPixels()) return 3;
         using var file=new StreamWriter(new FileStream(args[1],FileMode.CreateNew,FileAccess.Write,FileShare.Read)){AutoFlush=true};
@@ -154,6 +163,11 @@ internal static class Program
         var hooks=new[]{SetWinEventHook(3,3,0,Callback,0,0,2),SetWinEventHook(0x8000,0x8003,0,Callback,0,0,2),
             SetWinEventHook(0x800b,0x800b,0,Callback,0,0,2)};
         ready=rebuilt!=0 && hooks.All(x=>x!=0);
+        if(diagnosing)
+        {
+            try { return RunDiagnostic(seconds); }
+            finally { foreach(var h in hooks) if(h!=0) UnhookWinEvent(h); }
+        }
         var worker=new Thread(Observe){IsBackground=true};
         worker.SetApartmentState(ApartmentState.MTA);
         worker.Start();
