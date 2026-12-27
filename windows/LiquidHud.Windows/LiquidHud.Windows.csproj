@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../LiquidHud.Layout/LiquidHud.Layout.csproj" />
+    <ProjectReference Include="..\LiquidHud.Telemetry\LiquidHud.Telemetry.csproj" />
   </ItemGroup>
 </Project>

@@ -5,17 +5,22 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Threading;
+using LiquidHud.Telemetry;
 using Forms = System.Windows.Forms;
 
 namespace LiquidHud.Windows;
 
-// E-1 uses only its own tray icon and the work area at the invocation point.
-// No dependency on the geometry observer, taskbar internals or AI telemetry.
+// The subscription belongs to the tray lifetime, never to an individual panel.
 internal sealed class TrayHost : IDisposable
 {
     readonly Icon icon = MakeIcon();
     readonly Forms.ContextMenuStrip menu = new();
     readonly Forms.NotifyIcon tray;
+    readonly Feed feed;
+    readonly System.Windows.Threading.Dispatcher dispatcher=Application.Current.Dispatcher;
+    int queued;
+    volatile bool disposed;
     StatusPanel? panel;
     System.Drawing.Point anchor;
 
@@ -39,14 +44,29 @@ internal sealed class TrayHost : IDisposable
         finally { DestroyIcon(h); }
     }
 
-    public TrayHost()
+    public TrayHost(ushort port=17861)
     {
         menu.Opening += (_,_) => anchor = Forms.Cursor.Position;
         menu.Items.Add("打开状态面板 (&O)",null,(_,_)=>Open(anchor));
         menu.Items.Add("退出 (&X)",null,(_,_)=>Application.Current.Shutdown());
-        tray = new Forms.NotifyIcon { Icon=icon, Text="Liquid AI HUD · 未连接", ContextMenuStrip=menu };
+        tray = new Forms.NotifyIcon { Icon=icon, Text="Liquid AI HUD · 连接中", ContextMenuStrip=menu };
         tray.MouseClick += (_,e) => { if(e.Button==Forms.MouseButtons.Left) Open(Forms.Cursor.Position); };
         tray.Visible=true;
+        feed=new Feed(QueueRefresh,port);
+    }
+
+    void QueueRefresh()
+    {
+        if(disposed || Interlocked.Exchange(ref queued,1)!=0) return;
+        dispatcher.InvokeAsync(()=>
+        {
+            Interlocked.Exchange(ref queued,0);
+            if(disposed) return;
+            var latest=feed.Current;
+            var text="Liquid AI HUD · "+(latest.Value?.Label ?? latest.Connection);
+            if(tray.Text!=text) tray.Text=text;
+            panel?.Render(latest);
+        });
     }
 
     void Open(System.Drawing.Point point)
@@ -54,6 +74,7 @@ internal sealed class TrayHost : IDisposable
         if(panel!=null) { panel.Activate(); return; }
         var view = new StatusPanel();
         panel=view;
+        view.Render(feed.Current);
         var work = Forms.Screen.FromPoint(point).WorkingArea;
         view.SourceInitialized += (_,_) =>
         {
@@ -61,13 +82,17 @@ internal sealed class TrayHost : IDisposable
             void Move(int x,int y) => SetWindowPos(handle,0,x,y,0,0,0x15);
             // Select the target monitor before measuring the final device scale.
             Move(work.Left,work.Top);
-            var transform = PresentationSource.FromVisual(view)!.CompositionTarget!.TransformToDevice;
-            int w=(int)Math.Ceiling(view.Width*transform.M11);
-            int h=(int)Math.Ceiling(view.Height*transform.M22);
-            int gap=(int)Math.Ceiling(8*transform.M11);
-            int x=Math.Clamp(point.X-w/2,work.Left,Math.Max(work.Left,work.Right-w));
-            int y=point.Y-h-gap>=work.Top ? point.Y-h-gap : point.Y+gap;
-            Move(x,Math.Clamp(y,work.Top,Math.Max(work.Top,work.Bottom-h)));
+            view.Reposition=()=>
+            {
+                var transform = PresentationSource.FromVisual(view)!.CompositionTarget!.TransformToDevice;
+                int w=(int)Math.Ceiling(view.Width*transform.M11);
+                int h=(int)Math.Ceiling(view.Height*transform.M22);
+                int gap=(int)Math.Ceiling(8*transform.M11);
+                int x=Math.Clamp(point.X-w/2,work.Left,Math.Max(work.Left,work.Right-w));
+                int y=point.Y-h-gap>=work.Top ? point.Y-h-gap : point.Y+gap;
+                Move(x,Math.Clamp(y,work.Top,Math.Max(work.Top,work.Bottom-h)));
+            };
+            view.Reposition();
         };
         view.PreviewKeyDown += (_,e) => { if(e.Key==Key.Escape) view.Close(); };
         view.Deactivated += (_,_) => view.Dispatcher.InvokeAsync(()=>
@@ -81,9 +106,14 @@ internal sealed class TrayHost : IDisposable
 
     public void Dispose()
     {
+        if(disposed) return;
+        disposed=true;
+        var closed=feed.DisposeAsync().AsTask();
+        panel?.Close();
         tray.Visible=false;
         tray.Dispose();
         menu.Dispose();
         icon.Dispose();
+        closed.GetAwaiter().GetResult();
     }
 }
