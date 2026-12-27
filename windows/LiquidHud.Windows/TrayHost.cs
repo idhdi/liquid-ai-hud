@@ -16,8 +16,8 @@ internal sealed class TrayHost : IDisposable
 {
     readonly Icon icon = MakeIcon();
     readonly Forms.ContextMenuStrip menu = new();
-    readonly Forms.NotifyIcon tray;
-    readonly Feed feed;
+    readonly ShellIcon tray;
+    readonly Feed? feed;
     readonly System.Windows.Threading.Dispatcher dispatcher=Application.Current.Dispatcher;
     int queued;
     volatile bool disposed;
@@ -44,15 +44,18 @@ internal sealed class TrayHost : IDisposable
         finally { DestroyIcon(h); }
     }
 
-    public TrayHost(ushort port=17861)
+    public TrayHost(ushort port=17861,bool checkOnly=false)
     {
         menu.Opening += (_,_) => anchor = Forms.Cursor.Position;
         menu.Items.Add("打开状态面板 (&O)",null,(_,_)=>Open(anchor));
         menu.Items.Add("退出 (&X)",null,(_,_)=>Application.Current.Shutdown());
-        tray = new Forms.NotifyIcon { Icon=icon, Text="Liquid AI HUD · 连接中", ContextMenuStrip=menu };
-        tray.MouseClick += (_,e) => { if(e.Button==Forms.MouseButtons.Left) Open(Forms.Cursor.Position); };
-        tray.Visible=true;
-        feed=new Feed(QueueRefresh,port);
+        tray=new ShellIcon(icon,menu,Open,ok=>
+        {
+            if(!ok && !checkOnly)
+                MessageBox.Show("无法在 Windows 通知区域注册 HUD。请确认 Explorer 已就绪后重试。","Liquid AI HUD",MessageBoxButton.OK,MessageBoxImage.Warning);
+            if(checkOnly || !ok) Application.Current.Shutdown(ok ? 0 : 3);
+        });
+        if(!checkOnly) feed=new Feed(QueueRefresh,port);
     }
 
     void QueueRefresh()
@@ -62,7 +65,7 @@ internal sealed class TrayHost : IDisposable
         {
             Interlocked.Exchange(ref queued,0);
             if(disposed) return;
-            var latest=feed.Current;
+            var latest=feed!.Current;
             var text="Liquid AI HUD · "+(latest.Value?.Label ?? latest.Connection);
             if(tray.Text!=text) tray.Text=text;
             panel?.Render(latest);
@@ -71,6 +74,7 @@ internal sealed class TrayHost : IDisposable
 
     void Open(System.Drawing.Point point)
     {
+        if(disposed || feed==null) return;
         if(panel!=null) { panel.Activate(); return; }
         var view = new StatusPanel();
         panel=view;
@@ -108,12 +112,12 @@ internal sealed class TrayHost : IDisposable
     {
         if(disposed) return;
         disposed=true;
-        var closed=feed.DisposeAsync().AsTask();
+        var closed=feed?.DisposeAsync().AsTask();
         panel?.Close();
-        tray.Visible=false;
+
         tray.Dispose();
         menu.Dispose();
         icon.Dispose();
-        closed.GetAwaiter().GetResult();
+        closed?.GetAwaiter().GetResult();
     }
 }

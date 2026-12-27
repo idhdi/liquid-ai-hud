@@ -18,6 +18,7 @@ public partial class App : Application
         }
         // No arguments: headless startup check. Tray mode is explicitly opt-in.
         if (e.Args is ["--tray"]) tray = new TrayHost();
+        else if (e.Args is ["--check-tray"]) tray = new TrayHost(checkOnly:true);
         else Shutdown(e.Args.Length == 0 ? 0 : 2);
     }
 
