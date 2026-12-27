@@ -35,7 +35,17 @@ python -B timeline.py $log
 
 回放文件与输入同名，扩展名为 html。仅对本程序新生成的日志使用。分类单元测试可独立运行 `python -B test_timeline.py`。
 
-- 时间单位为 ms。用诊断模式的单调时钟 received、invalidated、start/end、begin/end、complete 对齐；外层 ms 属于进程相对时间，at 是写入墙钟，不要跨时基相减。eventLag 来自 WinEvent 的粗粒度系统时钟，null 未知。memoryInvalidationMs 只衡量接收到内存版本失效，不代表屏幕撤窗耗时。
+- 时间单位为 ms。用诊断模式的单调时钟 received、invalidated、start/end、begin/end、complete 对齐；外层 ms 属于进程相对时间，at 是记录墙钟，不要跨时基相减。eventLag 来自 WinEvent 的粗粒度系统时钟，null 未知。memoryInvalidationMs 只衡量接收到内存版本失效，不代表屏幕撤窗耗时。
 - 独立 MTA 线程串行读取，call 和 return 通过 id 匹配。每个 read 的 call 指向一次完整缓存读取，不跨缓存拼接。begin/end 表示读取区间，内部不同控件仍可能异步更新。anchors 区分缺失、离屏与可见；Apps 聚合应用按钮，occupied 采用原 P1 更保守的占用范围，另含任务视图。批次号用于区分事件突发，不等同于一次人工动作。
 - 几何、结构、前台等事件触发最长 1200 ms 突发，目标间隔 16 ms。每次读取后留出至少 4 ms 及耗时的 25% 作为间歇，跳过错过的节拍。突发结束后 1000 ms 内不再开新突发，仍记录事件并在安静后复核。界限约束新读取的调度，不强行终止已进入的同步调用。耗时、跨版本和锚点缺失要逐次检查。
 - 稳定端点要求相隔至少 300 ms 的两次完整有效读取，版本与环境一致、四类实际矩形相同。短暂位移后回原位与稳定位置改变分别标注。采样内无几何变化仅表示未观测到，不等于证明只是光效。对照时应记录动作时刻和目视结果，缺帧区间不插值。
+
+## P1.5 分项诊断与证据检查
+
+仅 --diagnose 使用后台日志和单个 MTA 专用的 Explorer 身份缓存。前读、后读、看门狗均复核任务栏 HWND、PID 和已验证进程的存活性。固定进程句柄后核对启动时刻、会话和映像路径，PID 变化或原进程退出后重新验证，失败拒绝。矩形、DPI、自动隐藏、对齐、前台状态仍实时读取。普通 P1 保留原有合并策略。未增加 UIA 查询、并行读取、定时器精度调整或覆盖窗。
+
+- read.info 对应 JSON 的 info 字段。timing 中的 beforeMs、afterMs、subscribeMs、cacheMs、anchorsMs、parseMs 分别对应前后环境核对、订阅检查（含复用）、缓存捕获、锚点遍历和几何解析。跳过的阶段为 null。started 和 scheduled 属于单调时钟，waitMs 累积上次读取后的真实等待，watchdogMs 单列巡检。跨批次空闲不能算作突发调度延迟。call/return 仍可按 id 查看订阅和缓存调用。
+- 诊断 at 改为入队时 UTC，旧版是写出时 UTC。seq 为入队序号。最多缓存 2048 条，满时不阻塞生产者，丢弃新日志并累计。独立写线程一次最多取 64 条，锁外序列化和 Flush。io.info.first 和 count 指明对应序号范围。enqueueMs 按条计时，serializeMs、writeFlushMs 按批计时，oldestWaitMs 和 oldestToFlushMs 从批首入队算起。Flush 只计写至系统缓冲，不保证介质持久化。io 不递归测量自身。
+- 退出先停止采样，保留原来的 250 ms 工作线程等待，日志另限 2500 ms 排空。退出码 5 表示丢失、超时或写入失败。排空成功时 drain 提供 accepted、dropped 和进程 CPU 快照。新格式缺尾、丢弃、序号断裂一律不用于回放评审。还需检查退出码、在途数和未配对调用。旧日志没有丢弃计数，不能视为已证实零丢弃。
+- 离线运行 python -B metrics.py 日志路径，输出每个文件一行 JSON。三元数组依次为中位数、最近秩 p95、p99，单位 ms。interval 是同一突发中相邻实际缓存开始时间差，validInterval 另要求两次均通过 timeline.shape。gaps32、gaps64 是超过对应毫秒数的间隔数，不代表确切丢帧。late 只计同一突发内后续调度。cache 是全部缓存调用，validCache 是完整帧内捕获。不得跨越失败样本拼接。执行 python -B test_timeline.py 和 python -B test_metrics.py 做离线回归。
+- 2026-12-27，Build 26300、单主屏 2560 × 1600、144 DPI。原版同日 180 秒基线的完整相邻间隔中位数 62.16 ms，优化后第一轮 31.21 ms，仍有长尾及缺锚点。独立目视反馈不足以逐次核对，不能据此判定 95% 或事件可靠性通过。原始证据在仓库外，P2 锁定。

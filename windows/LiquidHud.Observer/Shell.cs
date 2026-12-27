@@ -33,7 +33,47 @@ internal static class Shell
     [DllImport("user32")] static extern nint GetShellWindow();
     [DllImport("shell32")] static extern nuint SHAppBarMessage(uint msg,ref AppBar data);
     internal static nint PrimaryBar() => FindWindow("Shell_TrayWnd",null);
-    internal static EnvironmentState Read()
+    // Owned by the diagnostic MTA only. Never cache Shell geometry or visibility.
+    internal sealed class ExplorerIdentity : IDisposable
+    {
+        internal Process? Verified;
+        public void Dispose() { Verified?.Dispose(); Verified=null; }
+    }
+
+    static bool VerifyExplorer(uint pid,ExplorerIdentity? identity,out long birth)
+    {
+        if(identity?.Verified is {} prior)
+        {
+            if(prior.Id==pid && !prior.HasExited)
+            {
+                birth=prior.StartTime.ToFileTimeUtc();
+                return true;
+            }
+            identity.Dispose();
+        }
+        var proc=Process.GetProcessById((int)pid);
+        try
+        {
+            // Pin the process object before checking identity so PID reuse cannot
+            // transfer verification to a later process.
+            if(identity!=null) _=proc.Handle;
+            using var self=Process.GetCurrentProcess();
+            birth=proc.StartTime.ToFileTimeUtc();
+            string expected=System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe");
+            if(proc.SessionId!=self.SessionId ||
+               !string.Equals(expected,proc.MainModule?.FileName,StringComparison.OrdinalIgnoreCase))
+                return false;
+            if(identity!=null)
+            {
+                if(proc.HasExited) return false;
+                identity.Verified=proc;
+            }
+            return true;
+        }
+        finally { if(identity?.Verified!=proc) proc.Dispose(); }
+    }
+
+    internal static EnvironmentState Read(ExplorerIdentity? identity=null)
     {
         nint w=PrimaryBar();
         uint pid=0;
@@ -46,13 +86,7 @@ internal static class Shell
         try
         {
             if(w==0 || GetWindowThreadProcessId(w,out pid)==0) return Finish("MissingBar");
-            using var proc=Process.GetProcessById((int)pid);
-            using var self=Process.GetCurrentProcess();
-            birth=proc.StartTime.ToFileTimeUtc();
-            string expected=System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe");
-            if(proc.SessionId!=self.SessionId ||
-               !string.Equals(expected,proc.MainModule?.FileName,StringComparison.OrdinalIgnoreCase))
-                return Finish("UnverifiedExplorer");
+            if(!VerifyExplorer(pid,identity,out birth)) return Finish("UnverifiedExplorer");
             if(!IsWindowVisible(w) || !GetWindowRect(w,out var rect)) return Finish("InvisibleBar");
             bar=rect.Value;
             dpi=(int)GetDpiForWindow(w);
@@ -74,6 +108,6 @@ internal static class Shell
             return Finish(hide?"AutoHide":full?"Fullscreen":alignment==0?"LeftAligned":
                 alignment is not (null or 1)?"AlignmentUnknown":null);
         }
-        catch { return Finish("EnvironmentUnavailable"); }
+        catch { identity?.Dispose(); return Finish("EnvironmentUnavailable"); }
     }
 }

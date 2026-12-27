@@ -124,9 +124,18 @@ internal static partial class Program
         return result;
     }
 
-    static void ReadDiagnostic(string phase)
+    static void ReadDiagnostic(Shell.ExplorerIdentity identity,string phase,double waitMs,double watchdogMs,double scheduled)
     {
-        var e=Shell.Read();
+        double started=Now;
+        var e=Shell.Read(identity);
+        double beforeMs=Now-started;
+        double? subscribeMs=null,anchorsMs=null,parseMs=null;
+        T Measure<T>(Func<T> action,out double? duration)
+        {
+            double start=Now;
+            try {return action();}
+            finally {duration=Now-start;}
+        }
         long g,v;
         int batch;
         lock(Gate)
@@ -147,7 +156,7 @@ internal static partial class Program
         {
             if(reason==null)
             {
-                Subscribe(e,g);
+                Measure(()=>{Subscribe(e,g);return true;},out subscribeMs);
                 lock(Gate)
                 {
                     if(stopping) return;
@@ -158,8 +167,8 @@ internal static partial class Program
                     try {return Geometry.Capture(root!);}
                     finally {end=Now;}
                 });
-                anchors=Anchors(cache);
-                scan=Geometry.Parse(cache,e.Bar);
+                anchors=Measure(()=>Anchors(cache),out anchorsMs);
+                scan=Measure(()=>Geometry.Parse(cache,e.Bar),out parseMs);
                 reason=scan.Failure;
                 if(anchors["StartButton"].visible!=1 || anchors["WidgetsButton"].visible!=1 ||
                    anchors["Apps"].visible<1) reason="MissingAnchor";
@@ -170,7 +179,9 @@ internal static partial class Program
             }
         }
         catch(Exception ex) {reason="UIA_"+ex.GetType().Name; subscribed=-1;}
-        var after=Shell.Read();
+        double check=Now;
+        var after=Shell.Read(identity);
+        double afterMs=Now-check;
         lock(Gate)
         {
             if(stopping) return;
@@ -181,14 +192,16 @@ internal static partial class Program
             Write("read",new {phase,batch,call,begin,end,startVersion=v,startGeneration=g,crossed,
                 e.Monitor,e.Bar,e.Dpi,fullscreen=e.Failure is "ForegroundUnknown" or "MissingBar" ? (bool?)null:e.Fullscreen,
                 e.AutoHide,anchors,scan?.Offscreen,scan?.Containers,occupied=phase=="burst"?null:scan?.Items,
-                reason,complete=Now});
+                reason,timing=new {started,waitMs,watchdogMs,scheduled,beforeMs,subscribeMs,
+                    cacheMs=end-begin,anchorsMs,parseMs,afterMs},complete=Now});
         }
     }
 
     static void DiagnosticWorker()
     {
         if(!Shell.UsePhysicalPixels()) {lock(Gate) Write("failure",new {reason="Dpi"});return;}
-        double nextCheck=0,notBefore=0;
+        using var identity=new Shell.ExplorerIdentity();
+        double nextCheck=0,notBefore=0,waitMs=0,watchdogMs=0;
         bool baseline=true;
         while(!stopping)
         {
@@ -196,11 +209,13 @@ internal static partial class Program
             double t=Now;
             if(t>=nextCheck)
             {
-                var current=Shell.Read();
+                var current=Shell.Read(identity);
+                watchdogMs+=Now-t;
                 lock(Gate) if(state!=null && current!=state) Signal("watchdog");
                 nextCheck=Now+3000;
             }
             int wait;
+            double scheduled;
             lock(Gate)
             {
                 if(stopping) return;
@@ -223,11 +238,13 @@ internal static partial class Program
                     due=verifyAt;
                     if(t>=due){phase="confirm";verifyAt=0;}
                 }
+                scheduled=phase=="baseline"?t:due;
                 wait=(int)Math.Clamp(Math.Ceiling(Math.Min(due,nextCheck)-t),1,3000);
             }
-            if(phase==null) {Wake.WaitOne(wait);continue;}
+            if(phase==null) {double w=Now; Wake.WaitOne(wait); waitMs+=Now-w; continue;}
             lastRead=Now;
-            ReadDiagnostic(phase);
+            ReadDiagnostic(identity,phase,waitMs,watchdogMs,scheduled);
+            waitMs=watchdogMs=0;
             // Skip missed beats, leave headroom even when a provider is slow.
             double done=Now;
             notBefore=done+Math.Max(4,(done-lastRead)*.25);

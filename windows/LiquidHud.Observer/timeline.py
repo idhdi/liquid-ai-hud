@@ -49,6 +49,14 @@ def process(path):
     data=[json.loads(s) for s in path.read_text(encoding='utf8').splitlines()]
     if data[0]['kind']!='diagnostic':
         raise ValueError('Expected a P1.5 log')
+    if 'seq' in data[0]:
+        # Never stitch across a dropped or unflushed record.
+        seq=[e['seq'] for e in data if 'seq' in e]
+        last=data[-1]
+        if (last['kind']!='drain' or last['info']['dropped'] or
+            last['info']['accepted']!=len(seq) or
+            any(i!=n for i,n in enumerate(seq,1))):
+            raise ValueError('Incomplete diagnostic log; inspect metrics before replay')
     def records(kind):
         return [e['info'] for e in data if e['kind']==kind]
     rows=records('read')

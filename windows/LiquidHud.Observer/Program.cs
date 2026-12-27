@@ -31,6 +31,7 @@ internal static partial class Program
     static EnvironmentState? state;
     static void Write(string kind,object info)
     {
+        if(diagnosing) { diagnosticLog!.Add(kind,info); return; }
         log.WriteLine(JsonSerializer.Serialize(new {at=DateTimeOffset.UtcNow,ms=Ms,screen="primary",
             generation,version,kind,info},Options));
     }
@@ -150,8 +151,8 @@ internal static partial class Program
         }
         if(args.Length!=2 || !int.TryParse(args[0],out int seconds) || seconds is < 5 or > 900) return 2;
         if(!Shell.UsePhysicalPixels()) return 3;
-        using var file=new StreamWriter(new FileStream(args[1],FileMode.CreateNew,FileAccess.Write,FileShare.Read)){AutoFlush=true};
-        log=file;
+        using var file=diagnosing ? null : new StreamWriter(new FileStream(args[1],FileMode.CreateNew,FileAccess.Write,FileShare.Read)){AutoFlush=true};
+        log=file!;
         uint rebuilt=RegisterWindowMessage("TaskbarCreated");
         using var sink=new HwndSource(new HwndSourceParameters("P1")
             {WindowStyle=unchecked((int)0x80000000),ExtendedWindowStyle=0x08000080,Width=0,Height=0});
@@ -165,8 +166,18 @@ internal static partial class Program
         ready=rebuilt!=0 && hooks.All(x=>x!=0);
         if(diagnosing)
         {
-            try { return RunDiagnostic(seconds); }
-            finally { foreach(var h in hooks) if(h!=0) UnhookWinEvent(h); }
+            diagnosticLog=new(new StreamWriter(new FileStream(args[1],FileMode.CreateNew,FileAccess.Write,FileShare.Read)));
+            diagnosticLog.Start();
+            int result;
+            bool drained;
+            try { result=RunDiagnostic(seconds); }
+            finally
+            {
+                lock(Gate) stopping=true;
+                foreach(var h in hooks) if(h!=0) UnhookWinEvent(h);
+                drained=diagnosticLog.Finish();
+            }
+            return drained ? result : 5;
         }
         var worker=new Thread(Observe){IsBackground=true};
         worker.SetApartmentState(ApartmentState.MTA);
