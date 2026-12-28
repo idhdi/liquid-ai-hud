@@ -32,7 +32,24 @@ public class ParserTests
         Assert.AreEqual(2,rows.Count);
         Assert.AreEqual("思考中",rows[0].Label);
         Assert.AreEqual(0,rows[0].Queue);
-        Assert.AreEqual("流式停滞",rows[1].Label);
+        Assert.AreEqual(new Reading("流式停滞",null,null,null,null,null,null),rows[1]);
+
+        var recovery=await Parse("""
+            event: snapshot
+            data: {"state":"streaming","stalled":true,"tps":0,"queue":3,"tokensTotal":900,"heat":0.52,"temp":31}
+
+            event: snapshot
+            data: {"state":"done","stalled":false,"tokensTotal":900}
+
+            event: snapshot
+            data: {"state":"idle","tokensTotal":900}
+
+
+            """,size);
+        Assert.AreEqual(3,recovery.Count);
+        Assert.AreEqual(new Reading("流式停滞",0,3,900,0.52,31,"上报"),recovery[0]);
+        Assert.AreEqual(new Reading("已完成",null,null,900,null,null,null),recovery[1]);
+        Assert.AreEqual(new Reading("待机",null,null,900,null,null,null),recovery[2]);
     }
 
     [TestMethod]
