@@ -19,6 +19,8 @@ internal sealed class TrayHost : IDisposable
     readonly ShellIcon tray;
     readonly Feed? feed;
     readonly System.Windows.Threading.Dispatcher dispatcher=Application.Current.Dispatcher;
+    readonly TrayLog? log;
+    bool ready, pendingOpen;
     int queued;
     volatile bool disposed;
     StatusPanel? panel;
@@ -44,8 +46,10 @@ internal sealed class TrayHost : IDisposable
         finally { DestroyIcon(h); }
     }
 
-    public TrayHost(ushort port=17861,bool checkOnly=false)
+    public TrayHost(ushort port=17861,bool checkOnly=false,TrayLog? log=null,bool openOnReady=false)
     {
+        this.log=log;
+        pendingOpen=openOnReady;
         menu.Opening += (_,_) => anchor = Forms.Cursor.Position;
         menu.Items.Add("打开状态面板 (&O)",null,(_,_)=>Open(anchor));
         menu.Items.Add("退出 (&X)",null,(_,_)=>Application.Current.Shutdown());
@@ -53,9 +57,27 @@ internal sealed class TrayHost : IDisposable
         {
             if(!ok && !checkOnly)
                 MessageBox.Show("无法在 Windows 通知区域注册 HUD。请确认 Explorer 已就绪后重试。","Liquid AI HUD",MessageBoxButton.OK,MessageBoxImage.Warning);
-            if(checkOnly || !ok) Application.Current.Shutdown(ok ? 0 : 3);
+            if(checkOnly || !ok) { Application.Current.Shutdown(ok ? 0 : 3); return; }
+            ready=true;
+            if(pendingOpen) RequestOpen();
         });
         if(!checkOnly) feed=new Feed(QueueRefresh,port);
+    }
+
+    internal void RequestOpen()
+    {
+        if(disposed) return;
+        if(!ready) { pendingOpen=true; return; }
+        pendingOpen=false;
+        Open(Forms.Cursor.Position);
+    }
+
+    void Render(StatusPanel view,FeedState state)
+    {
+        bool changed=log!=null && (view.Activity.Text!=(state.Value?.Label ?? "不可用")
+                                   || view.Connection.Text!=state.Connection);
+        view.Render(state);
+        if(changed) log?.Write("bound",view.IsVisible,view.Activity.Text,view.Connection.Text);
     }
 
     void QueueRefresh()
@@ -68,7 +90,8 @@ internal sealed class TrayHost : IDisposable
             var latest=feed!.Current;
             var text="Liquid AI HUD · "+(latest.Value?.Label ?? latest.Connection);
             if(tray.Text!=text) tray.Text=text;
-            panel?.Render(latest);
+            log?.State(latest.Connection,latest.Value?.Label ?? "不可用");
+            if(panel is {} view) Render(view,latest);
         });
     }
 
@@ -78,7 +101,12 @@ internal sealed class TrayHost : IDisposable
         if(panel!=null) { panel.Activate(); return; }
         var view = new StatusPanel();
         panel=view;
-        view.Render(feed.Current);
+        Render(view,feed.Current);
+        if(log!=null)
+        {
+            view.IsVisibleChanged += (_,_)=>log.Write("visibility",view.IsVisible,view.Activity.Text,view.Connection.Text);
+            view.ContentRendered += (_,_)=>log.Write("contentRendered",view.IsVisible,view.Activity.Text,view.Connection.Text);
+        }
         var work = Forms.Screen.FromPoint(point).WorkingArea;
         view.SourceInitialized += (_,_) =>
         {
@@ -103,8 +131,9 @@ internal sealed class TrayHost : IDisposable
         {
             if(view.IsVisible && !view.IsActive) view.Close();
         });
-        view.Closed += (_,_) => { if(panel==view) panel=null; };
+        view.Closed += (_,_) => { if(panel==view) panel=null; log?.Write("closed",false); };
         view.Show();
+        log?.Write("opened",view.IsVisible,view.Activity.Text,view.Connection.Text);
         view.Activate();
     }
 
