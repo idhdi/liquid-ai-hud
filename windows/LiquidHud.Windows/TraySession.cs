@@ -92,6 +92,17 @@ internal sealed class TrayLog : IDisposable
         catch(IOException) { Dispose(); }
     }
 
+    internal void Counters(bool visible,bool paused,long ticks,long frames,long draws)
+    {
+        if(stopped) return;
+        try
+        {
+            writer.WriteLine(JsonSerializer.Serialize(new {utc=DateTimeOffset.UtcNow,kind="light",visible,paused,ticks,frames,draws}));
+            writer.Flush();
+        }
+        catch(IOException) { Dispose(); }
+    }
+
     public void Dispose()
     {
         if(stopped) return;

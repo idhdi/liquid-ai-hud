@@ -7,6 +7,7 @@
     <ImplicitUsings>disable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../LiquidHud.Visual/LiquidHud.Visual.csproj" />
     <ProjectReference Include="../LiquidHud.Layout/LiquidHud.Layout.csproj" />
     <ProjectReference Include="..\LiquidHud.Telemetry\LiquidHud.Telemetry.csproj" />
   </ItemGroup>

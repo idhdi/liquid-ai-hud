@@ -13,6 +13,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LiquidHud.Telemetry", "Liqu
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LiquidHud.Telemetry.Tests", "LiquidHud.Telemetry.Tests\LiquidHud.Telemetry.Tests.csproj", "{D651DB3E-F2E2-48FE-80D6-B4F7F5ED84BE}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LiquidHud.Visual", "LiquidHud.Visual\LiquidHud.Visual.csproj", "{B2ECD476-B599-420C-AD0A-28348066C377}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LiquidHud.Visual.Tests", "LiquidHud.Visual.Tests\LiquidHud.Visual.Tests.csproj", "{D6E41B9D-29C8-43DF-8FBD-FE6DDCDDB59C}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -42,5 +46,13 @@ Global
 		{D651DB3E-F2E2-48FE-80D6-B4F7F5ED84BE}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{D651DB3E-F2E2-48FE-80D6-B4F7F5ED84BE}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{D651DB3E-F2E2-48FE-80D6-B4F7F5ED84BE}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B2ECD476-B599-420C-AD0A-28348066C377}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B2ECD476-B599-420C-AD0A-28348066C377}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B2ECD476-B599-420C-AD0A-28348066C377}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B2ECD476-B599-420C-AD0A-28348066C377}.Release|Any CPU.Build.0 = Release|Any CPU
+		{D6E41B9D-29C8-43DF-8FBD-FE6DDCDDB59C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{D6E41B9D-29C8-43DF-8FBD-FE6DDCDDB59C}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{D6E41B9D-29C8-43DF-8FBD-FE6DDCDDB59C}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{D6E41B9D-29C8-43DF-8FBD-FE6DDCDDB59C}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal

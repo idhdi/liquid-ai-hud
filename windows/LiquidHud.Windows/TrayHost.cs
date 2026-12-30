@@ -20,7 +20,8 @@ internal sealed class TrayHost : IDisposable
     readonly Feed? feed;
     readonly System.Windows.Threading.Dispatcher dispatcher=Application.Current.Dispatcher;
     readonly TrayLog? log;
-    bool ready, pendingOpen;
+    bool ready, pendingOpen, paused;
+    readonly LiquidHud.Visual.LightTimeline timeline=new();
     int queued;
     volatile bool disposed;
     StatusPanel? panel;
@@ -52,6 +53,14 @@ internal sealed class TrayHost : IDisposable
         pendingOpen=openOnReady;
         menu.Opening += (_,_) => anchor = Forms.Cursor.Position;
         menu.Items.Add("打开状态面板 (&O)",null,(_,_)=>Open(anchor));
+        var pause=new Forms.ToolStripMenuItem("暂停动效 (&P)") { CheckOnClick=true };
+        pause.CheckedChanged+=(_,_)=>{
+            paused=pause.Checked;
+            panel?.Light.Pause(paused);
+            SampleLight(true);
+            log?.Write(paused ? "motionPaused" : "motionResumed");
+        };
+        menu.Items.Add(pause);
         menu.Items.Add("退出 (&X)",null,(_,_)=>Application.Current.Shutdown());
         tray=new ShellIcon(icon,menu,Open,ok=>
         {
@@ -80,6 +89,16 @@ internal sealed class TrayHost : IDisposable
         if(changed) log?.Write("bound",view.IsVisible,view.Activity.Text,view.Connection.Text);
     }
 
+    long lastSample;
+    void SampleLight(bool force=false)
+    {
+        if(log==null) return;
+        long now=Environment.TickCount64;
+        if(!force && now-lastSample<900) return;
+        lastSample=now;
+        log.Counters(panel?.IsVisible==true,paused,EdgeLight.Ticks,EdgeLight.Frames,EdgeLight.Draws);
+    }
+
     void QueueRefresh()
     {
         if(disposed || Interlocked.Exchange(ref queued,1)!=0) return;
@@ -88,10 +107,12 @@ internal sealed class TrayHost : IDisposable
             Interlocked.Exchange(ref queued,0);
             if(disposed) return;
             var latest=feed!.Current;
+            timeline.Observe(latest.Value?.Label,System.Diagnostics.Stopwatch.GetTimestamp());
             var text="Liquid AI HUD · "+(latest.Value?.Label ?? latest.Connection);
             if(tray.Text!=text) tray.Text=text;
             log?.State(latest.Connection,latest.Value?.Label ?? "不可用");
             if(panel is {} view) Render(view,latest);
+            SampleLight();
         });
     }
 
@@ -101,6 +122,8 @@ internal sealed class TrayHost : IDisposable
         if(panel!=null) { panel.Activate(); return; }
         var view = new StatusPanel();
         panel=view;
+        view.Light.Timeline=timeline;
+        view.Light.Pause(paused);
         Render(view,feed.Current);
         if(log!=null)
         {
@@ -131,9 +154,10 @@ internal sealed class TrayHost : IDisposable
         {
             if(view.IsVisible && !view.IsActive) view.Close();
         });
-        view.Closed += (_,_) => { if(panel==view) panel=null; log?.Write("closed",false); };
+        view.Closed += (_,_) => { if(panel==view) panel=null; log?.Write("closed",false); SampleLight(true); };
         view.Show();
         log?.Write("opened",view.IsVisible,view.Activity.Text,view.Connection.Text);
+        SampleLight(true);
         view.Activate();
     }
 
