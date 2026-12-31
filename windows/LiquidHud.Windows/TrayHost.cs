@@ -20,6 +20,7 @@ internal sealed class TrayHost : IDisposable
     readonly Feed? feed;
     readonly System.Windows.Threading.Dispatcher dispatcher=Application.Current.Dispatcher;
     readonly TrayLog? log;
+    readonly TrayLifetime lifetime=new();
     bool ready, pendingOpen, paused;
     readonly LiquidHud.Visual.LightTimeline timeline=new();
     int queued;
@@ -51,7 +52,13 @@ internal sealed class TrayHost : IDisposable
     {
         this.log=log;
         pendingOpen=openOnReady;
-        menu.Opening += (_,_) => anchor = Forms.Cursor.Position;
+        menu.Opening += (_,_) =>{
+            anchor=Forms.Cursor.Position;
+            log?.Write("menuOpening",panel?.IsVisible==true);
+        };
+        menu.Closed += (_,_) => {
+            if(panel is {} view) QueueDismiss(view);
+        };
         menu.Items.Add("打开状态面板 (&O)",null,(_,_)=>Open(anchor));
         var pause=new Forms.ToolStripMenuItem("暂停动效 (&P)") { CheckOnClick=true };
         pause.CheckedChanged+=(_,_)=>{
@@ -61,7 +68,7 @@ internal sealed class TrayHost : IDisposable
             log?.Write(paused ? "motionPaused" : "motionResumed");
         };
         menu.Items.Add(pause);
-        menu.Items.Add("退出 (&X)",null,(_,_)=>Application.Current.Shutdown());
+        menu.Items.Add("退出 (&X)",null,(_,_)=>RequestExit());
         tray=new ShellIcon(icon,menu,Open,ok=>
         {
             if(!ok && !checkOnly)
@@ -73,9 +80,25 @@ internal sealed class TrayHost : IDisposable
         if(!checkOnly) feed=new Feed(QueueRefresh,port);
     }
 
+    void RequestExit()
+    {
+        if(!lifetime.TryExit()) return;
+        log?.Write("exitRequested",panel?.IsVisible==true);
+        // Let WinForms unwind the menu callback before WPF closes its windows.
+        dispatcher.InvokeAsync(()=>Application.Current.Shutdown());
+    }
+
+    void QueueDismiss(StatusPanel view)
+    {
+        dispatcher.InvokeAsync(()=>{
+            if(panel==view && lifetime.ShouldDismiss(menu.Visible,view.IsActive,view.IsVisible))
+                view.Close();
+        },System.Windows.Threading.DispatcherPriority.Background);
+    }
+
     internal void RequestOpen()
     {
-        if(disposed) return;
+        if(disposed || lifetime.Exiting) return;
         if(!ready) { pendingOpen=true; return; }
         pendingOpen=false;
         Open(Forms.Cursor.Position);
@@ -118,7 +141,7 @@ internal sealed class TrayHost : IDisposable
 
     void Open(System.Drawing.Point point)
     {
-        if(disposed || feed==null) return;
+        if(disposed || lifetime.Exiting || feed==null) return;
         if(panel!=null) { panel.Activate(); return; }
         var view = new StatusPanel();
         panel=view;
@@ -150,10 +173,7 @@ internal sealed class TrayHost : IDisposable
             view.Reposition();
         };
         view.PreviewKeyDown += (_,e) => { if(e.Key==Key.Escape) view.Close(); };
-        view.Deactivated += (_,_) => view.Dispatcher.InvokeAsync(()=>
-        {
-            if(view.IsVisible && !view.IsActive) view.Close();
-        });
+        view.Deactivated += (_,_) => QueueDismiss(view);
         view.Closed += (_,_) => { if(panel==view) panel=null; log?.Write("closed",false); SampleLight(true); };
         view.Show();
         log?.Write("opened",view.IsVisible,view.Activity.Text,view.Connection.Text);
