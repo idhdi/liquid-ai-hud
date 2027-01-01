@@ -144,9 +144,12 @@ internal static partial class Program
     [STAThread]
     static int Main(string[] args)
     {
-        if(args.Length==3 && args[0]=="--diagnose")
+        if(args.Length==3 && args[0] is "--diagnose" or "--diagnose-raw" or "--diagnose-positive" or "--diagnose-delay")
         {
             diagnosing=true;
+            delayEnabled=args[0]=="--diagnose-delay";
+            positive=args[0]=="--diagnose-positive";
+            compareRaw=positive || args[0]=="--diagnose-raw";
             args=args[1..];
         }
         if(args.Length!=2 || !int.TryParse(args[0],out int seconds) || seconds is < 5 or > 900) return 2;

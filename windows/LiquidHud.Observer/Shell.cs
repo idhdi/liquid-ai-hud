@@ -73,8 +73,23 @@ internal static class Shell
         finally { if(identity?.Verified!=proc) proc.Dispose(); }
     }
 
-    internal static EnvironmentState Read(ExplorerIdentity? identity=null)
+    // No HWND, PID, executable name or title is serialized.
+    internal static string FrontKind(nint window)
     {
+        if(window==0 || GetWindowThreadProcessId(window,out var pid)==0) return "unknown";
+        try
+        {
+            using var process=Process.GetProcessById((int)pid);
+            return process.ProcessName.Equals("StartMenuExperienceHost",StringComparison.OrdinalIgnoreCase)
+                ? "startHost" : "other";
+        }
+        catch {return "unknown";}
+    }
+
+    internal static EnvironmentState Read(ExplorerIdentity? identity=null) => Read(identity,out _);
+    internal static EnvironmentState Read(ExplorerIdentity? identity,out nint foreground)
+    {
+        foreground=0;
         nint w=PrimaryBar();
         uint pid=0;
         long birth=0;
@@ -101,7 +116,7 @@ internal static class Shell
                bar.Width<=bar.Height || !bar.Valid || dpi<=0) return Finish("BarMismatch");
             using var key=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",false);
             alignment=key?.GetValue("TaskbarAl") as int?;
-            var fg=GetForegroundWindow();
+            var fg=foreground=GetForegroundWindow();
             if(fg==0 || !GetWindowRect(fg,out var front)) return Finish("ForegroundUnknown");
             full=fg!=GetShellWindow() && fg!=w && front.L<=monitor.Left && front.T<=monitor.Top &&
                  front.R>=monitor.Right && front.B>=monitor.Bottom;
