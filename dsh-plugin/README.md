@@ -172,7 +172,8 @@ npm.cmd run dsh-pack-check
 
 - `dsh-plugin/vendor/hud-client.mjs` 是 `sdk/index.mjs` 的随包副本；修改 SDK 后需要同步复制该文件，`dsh-plugin/test/vendor-sync.test.mjs` 会校验两者一致。
 - tarball 安装验证使用隔离 `DSH_HOME` 的全新 CLI profile，不是既有 `desktop` profile；Plugins 页渲染记录见 issue #7 与下方验证小节。#8 已补多 agent 聚合、卸载/重新启用、真实流错误顺序、`disposed` 清理与 HMR linked-package 热重载验证；`agent/disposed` 繁忙分支在 `0.3.0-rc.1` 内置 `agent-loop` 下总在 `idle` 之后触发，只能由合成测试防御。
-- `engines.dsh` 声明为 `^0.3.0-rc.1`；DSH 升级后 API 变化需重新检查。
+- `engines.dsh` 现为 `^0.3.0-rc.1 || 0.4.0-rc.1 || ^0.4.0-rc.2`；DSH 升级后 API 变化需重新检查。
+- **2027-01-02 rc.2 兼容补验**：运行中的 DSH `0.4.0-rc.2` 原先因 `engines.dsh` 不满足报 `incompatible-version`，插件行未挂载、桥接未加载。官方升级索引 rc.1→rc.2 无涉及本插件接口的迁移项；在 rc.2 安装源码中核对到所用 `agent/status`、`agent/assistant-stream`、`agent/error`、`agent/disposed`、`loader/volatile-update`、`configForms`/`whileServed`、`plugins.row.config` 与 `text-delta`/`tool-call-delta` 仍在。放宽声明并重新应用后，`list_plugins` 显示 `include:liquid-ai-hud-bridge` 为 `enabled: true`、`fiberPhase: active`；daemon 收到真实 `streaming`/`thinking` 上报，只读快照 `tokensTotal` 由 583 增至 1059，HUD 保持单条 SSE。未使用版本豁免、未改 DSH 安装包。配置页在 rc.2 的实际渲染与保存、DSH 进程重启后的重载仍未复验；未来 `0.4.x`/`0.5` 升级仍需重新核对。
 - Plugins 页已在真实 `desktop` profile 目视中文/亮色与英文/深色：列表与详情页显示对应语言的标题、描述和图标；列表开关为开启、详情组件为运行中，与 profile 的 `enabled`/`active` 一致；详情页显示 README 回落，无 HUD 条目的元数据诊断。隔离 web profile 覆盖了中文/英文 × 浅色/深色四种组合。
 - HUD 配置页已在真实 `desktop` profile 目视中文/亮色下的默认值、说明、非法输入反馈、保存、重载读回与恢复默认值，以及英文/深色下的本地化标签、默认值、提示和禁用保存按钮；隔离 web profile 覆盖四种语言/主题组合的文案与布局。英文/暗色下未重做保存链路。真实 Desktop 页面重载与隔离 web 服务重启均已验证，整个 Desktop 进程重启未单独执行。
 - 端口隔离：真实 `desktop` profile 的 HUD 插件开启时会持续向默认 17861 上报当前会话事件。用隔离 profile 做 SSE 取证时应配置独立端口（本次分别使用 17862 和 17863），否则 daemon 会把真实会话与隔离 agent 的状态混在一起。
