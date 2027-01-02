@@ -1,0 +1,71 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>P1.5 · 物理矩形时间线</title>
+<style>
+body{font:15px/1.65 "Segoe UI","Microsoft YaHei",sans-serif;background:#0b1423;color:#ddebf8;margin:3vw auto;padding:0 3%;max-width:1320px}
+header,b{color:#66e1cf}h1{font-size:29px;margin:8px 0}small,p{color:#a7bbd3}
+section{background:#132339;border-radius:16px;padding:18px;margin:18px 0}
+select,button{font:inherit;color:#e3edf9;background:#203b56;border:1px solid #406284;border-radius:8px;padding:7px;max-width:100%}
+table{border-collapse:collapse;width:100%;font:13px/1.8 Consolas,"Microsoft YaHei",monospace;white-space:nowrap}
+td,th{padding:5px 10px;border-bottom:1px solid #294561;text-align:left}th{position:sticky;top:0;background:#1b334f}
+.warn{color:#f0ae74}article{overflow:auto;max-height:420px}svg{width:100%;min-width:800px}#plot{overflow:auto}
+</style>
+<header>LIQUID AI HUD　 /　 P1.5　 /　 离线诊断</header><h1>任务栏边界的实际变化</h1>
+<div id="summary"></div>
+<section><select id="pick"></select> <button id="all">全部读取</button>
+<p id="detail"></p><div id="plot"></div>
+<small>纵轴为各控件左边缘相对本段首个可信位置的偏移（px），横轴为相对进程计时起点的秒数。每条短线只覆盖一次缓存读取区间，空档不插值。橙色标记代表无效或缺失读取。下表列出其余边界。</small></section>
+<h3>动作前、过渡与稳定复核</h3>
+<p>矩形依次为左、上、右、下（物理像素）。离屏与缺失分开标注。跨版本读数仅用于追溯。未采到位移不能证明只有光效。</p>
+<article id="samples"></article><h3>事件时间线</h3>
+<p>接收时间和内存失效延迟以毫秒计。未知的事件延迟不作零处理。没有显示或撤下任何实际窗口。</p><article id="events"></article>
+<script>
+const data=/*LOG*/null;
+const $=id=>document.getElementById(id),{stats,rows,segments,events}=data;
+const keys=['WidgetsButton','StartButton','Search','Apps'],names=['天气','开始','搜索','应用组'],colors=['#f4ca78','#6ce9cd','#81bfff','#bd9aff'];
+const fmt=v=>v==null?'未知':v.toFixed(2);
+const valid=r=>!r.reason&&!r.crossed&&r.begin!=null&&keys.every(k=>r.anchors?.[k]?.box&&r.anchors[k].offscreen===false);
+function table(id,labels,lines){
+ const t=document.createElement('table');
+ for(const [i,line] of [labels,...lines].entries()){
+  const tr=t.insertRow();
+  for(const val of line){const td=document.createElement(i?'td':'th');td.textContent=val;tr.appendChild(td)}
+  if(i&&id==='samples'&&line[1]!=='OK')tr.className='warn';
+ }
+ $(id).replaceChildren(t)
+}
+function draw(index){
+ const seg=segments[index],list=seg?rows.slice(seg.start,seg.stop+1):rows;
+ if(!list.length)return;
+ const first=list.find(valid),lo=list[0].begin??list[0].complete,hi=list.at(-1).end??list.at(-1).complete;
+ const x=t=>124+1000*(t-lo)/Math.max(1,hi-lo);
+ let svg='<svg viewBox="0 0 1160 392">';
+ for(let j=0;j<=5;j++){
+  const a=124+j*200;
+  svg+='<path stroke="#345068" d="M'+a+' 12v342"/><text fill="#abc4da" text-anchor="middle" x="'+a+'" y="380">'+((lo+(hi-lo)*j/5)/1000).toFixed(2)+'s</text>';
+ }
+ keys.forEach((k,n)=>{
+  const y=54+n*85,base=first?.anchors[k].box.Left??0;
+  const vals=list.filter(valid).map(r=>r.anchors[k].box.Left-base);
+  const max=Math.max(1,...vals.map(Math.abs));
+  svg+='<text x="0" y="'+(y-12)+'" fill="'+colors[n]+'">'+names[n]+'</text><text fill="#abc4da" x="0" y="'+(y+13)+'">'+(vals.length?Math.min(...vals)+'…'+Math.max(...vals)+' px':'未知')+'</text><path stroke="#2b485f" d="M124 '+y+'h1000"/>';
+  for(const r of list){
+   if(!valid(r)){svg+='<circle cx="'+x(r.begin??r.complete)+'" cy="'+(y+36)+'" r="2" fill="#f09b67"/>';continue}
+   const delta=r.anchors[k].box.Left-base;
+   svg+='<path stroke="'+colors[n]+'" stroke-width="4" d="M'+x(r.begin)+' '+(y-delta*29/max)+'H'+x(r.end)+'"><title>'+fmt(r.begin)+'–'+fmt(r.end)+' ms / '+delta+' px</title></path>';
+  }
+ });
+ $('plot').innerHTML=svg+'</svg>';
+ $('detail').textContent='区间内共 '+list.length+' 次尝试，首尾各以两次稳定读取核对。查看全部时含无稳定端点记录。';
+ table('samples',['阶段','状态','起止 ms','代次 / 版本','DPI','全屏',...names],list.map(r=>[r.phase,r.reason??(valid(r)?'OK':'缺项'),fmt(r.begin)+'–'+fmt(r.end),r.startGeneration+' / '+r.startVersion,r.Dpi,r.fullscreen??'未知',...keys.map(k=>{
+  const a=r.anchors?.[k],b=a?.box;return (a?.offscreen?'离屏 ':'')+(b?[b.Left,b.Top,b.Right,b.Bottom].join(','):'缺失')
+ })]));
+ table('events',['来源','接收 ms','eventLag','内存失效耗时','在途'],events.filter(e=>!seg||e.received>=lo&&e.received<=hi).map(e=>[e.source,fmt(e.received),fmt(e.eventLag),fmt(e.memoryInvalidationMs),e.inFlight]));
+}
+$('summary').textContent='完整可比读取 '+stats.accepted+' / '+stats.scans+'　·　缓存调用中位 '+fmt(stats.callMs)+' ms　·　突发采样起点间隔中位 '+fmt(stats.interval)+' ms　·　在途峰值 '+stats.peak;
+segments.forEach((s,i)=>$('pick').add(new Option((rows[s.start].begin/1000).toFixed(2)+' – '+(rows[s.stop].end/1000).toFixed(2)+' s　'+s.label,i)));
+$('pick').add(new Option('全部读取',-1));
+$('pick').value=segments.findIndex(s=>s.label.startsWith('稳定位置'));
+$('pick').onchange=()=>draw(+$('pick').value);
+$('all').onclick=()=>{$('pick').value=-1;draw(-1)};
+draw(+$('pick').value);
+</script></html>
